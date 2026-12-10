@@ -1,0 +1,174 @@
+# StudyHTML Android Acceptance
+
+Last updated: 2026-12-10
+
+## Scope
+
+This document records milestone-C Android evidence and milestone-D Huawei MatePad / HarmonyOS 4.2.0 / Huawei Stylus acceptance. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D returned a conditional pass for personal daily trial on 2026-12-10; it is not public stable-release approval.
+
+## Milestone D MatePad Acceptance
+
+| Item | Value |
+| --- | --- |
+| Acceptance date | 2026-12-10 |
+| Device | Huawei MatePad |
+| OS | HarmonyOS 4.2.0 |
+| Stylus | Huawei Stylus |
+| Accepted APK source | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
+| Build identity | `d2b6a99-43da4d445027` |
+| Package / version | `com.studyhtml.app` / `0.6.0-alpha`, version code `1` |
+| Result | Conditional pass for personal daily trial |
+
+The user completed 16 of 17 acceptance items and accepted one experience limitation. The alpha label remains in place.
+
+| Category | Result |
+| --- | --- |
+| Installation and offline | 3/3 |
+| Textbook and handwriting | 5/6 |
+| Data safety | 5/5 |
+| Diagnostics | 3/3 |
+
+Verified flows: first offline launch, medical textbook import, all seven interactive demonstrations, formulas, sidebar layout, independent notes, portrait/landscape switching, stroke persistence, recovery after force-stop, JSON import/export, and migration from the original PWA backup.
+
+The only incomplete item was body scrolling and handwriting smoothness. The user reported slight occasional lag during initial loading and body handwriting, judged the overall experience ideal, and accepted the current limitation for daily use. No performance fix is claimed.
+
+### Diagnostic Archive
+
+Diagnostic evidence: user-provided JSON retained only in the original development repository. This section archives the acceptance result and ChatGPT's completed analysis; the file was not reacquired and no additional performance investigation was performed.
+
+| Measurement | Archived Result |
+| --- | --- |
+| WebView provider | `com.huawei.webview` |
+| WebView version | `114.0.5.302` |
+| UA Chromium identifier | `114.0.5735.196` |
+| Required capabilities | CSS, IndexedDB, MessageChannel, Pointer Events, ResizeObserver, and coalesced events available |
+| Service Worker | Not controlled by the PWA Service Worker |
+| Outer layout samples | 72; reader height normal |
+| Both-sidebars-collapsed samples | 27; no bottom blank area |
+| Textbook inner-layout samples | 76; SVG annotation height matched content scroll height |
+| Recent frame intervals | 1200 samples; median 8.32 ms, P95 24.95 ms, maximum 108.18 ms |
+| Body live-stroke rendering | Average about 2.02 ms, maximum 7 ms |
+| Independent-note live rendering | Average about 3.83 ms, maximum 14.6 ms |
+| Long tasks | 27; maximum 769 ms |
+| Database asynchronous writes | Maximum about 1421.3 ms; not equivalent to continuous main-thread blocking |
+| End-of-report queues | Zero pending database writes and zero pending strokes |
+
+Recorded limits: bounded sample caps, insufficient handwriting samples, no scroll-specific frame series, and incomplete initial-load timing. The report supports the accepted personal-trial decision but does not establish a general performance superiority claim or prove that the occasional lag is fixed.
+
+## Emulator Environment
+
+| Item | Value |
+| --- | --- |
+| Primary emulator | MuMu Android 12 / API 32 |
+| ADB endpoint | `127.0.0.1:16448` |
+| WebView provider | `com.android.webview` |
+| WebView version | `110.0.5481.154.1` |
+| Network state | Airplane mode during offline checks |
+| Package | `com.studyhtml.app` |
+| Emulator QA version codes | `1` through `5`; delivered code remains `1` |
+| Final version code | `1` |
+| Signing certificate SHA-256 | `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380` |
+
+The emulator WebView is not assumed to match a newer desktop Chrome or the MatePad WebView. No performance superiority is claimed.
+
+The earlier signed `versionCode=1` candidate was cleanly uninstalled and reinstalled on MuMu. It launched offline, restored the synthetic v1 backup, and reopened the document with the persisted five-point stylus stroke visible. A new debug build from the `10c32f5` hardening source then repeated the offline restore and lifecycle checks below. The accepted signed APK retains the completed clean-install/offline smoke evidence; exact observations stay in the ignored QA sidecar.
+
+Final signed QA on `991bf0c` repeated the clean install with airplane mode `1` and active default network `none`, restored 17 records with 0 conflicts, exported a v1 backup through SAF containing 2 strokes with stable IDs, reached `STOPPED` 434 ms after Home, and force-stopped/cold-launched with the persisted stroke visible. No application crash or native-bridge error was observed. This is emulator evidence only.
+
+## Verified Emulator Flows
+
+### Offline Launch And Persistence
+
+- Earlier signed-candidate evidence: cleanly uninstalled and reinstalled the `versionCode=1` candidate from `5ce09be` on MuMu.
+- Confirmed airplane mode was `1` and the active default network was `none`.
+- Launched offline into the library.
+- Earlier candidate restore reported 16 records, 0 conflicts, and 1 local document.
+- Reopened the document and confirmed the persisted five-point stylus body stroke was visible.
+- Earlier emulator evidence separately recorded creating a five-point stroke, returning to the library, reopening, force-stopping, cold-launching, and reopening with the stroke preserved; that flow is not presented as a new `5ce09be` observation.
+- Earlier emulator evidence also recorded a v1 JSON backup exported through SAF and inspected locally.
+
+Current-source debug evidence from `10c32f5`:
+
+- Installed the rebuilt debug APK with the same package name and confirmed its bundle contained the successful-save `CANCEL_UPDATE_PREPARATION` path.
+- With airplane mode still `1` and no active default network, restored the same synthetic v1 backup: 17 records, 0 conflicts, and 1 local document.
+- Reopened the document and confirmed the persisted five-point stylus body stroke remained visible.
+- Observed one `CANCEL_UPDATE_PREPARATION` message after each pause/stop final-save preparation.
+- Measured Home to `STOPPED` at 543 ms; the previous approximately five-second UI-thread block did not reproduce.
+- Returned to the reader, created a new Android stylus stroke, and confirmed it was accepted and saved.
+- Force-stopped and cold-launched the APP, reopened the document, and confirmed both the original and new strokes remained visible.
+- Set the reader scroll position to `scrollY=200`, force-stopped, cold-launched, reopened, and observed `scrollY=200` restored.
+
+### Covering Update
+
+- Built `versionCode=2` from the same source and signing identity as the `versionCode=1` candidate.
+- Installed v2 with `adb install -r`; the document and stroke remained visible.
+- The pre-update SAF v1 backup contained 1 document, 1 revision, 5 anchors, 2 strokes, 6 note pages, 1 progress record, and 1 settings record.
+- The post-update SAF backup had the same counts: 1 document, 1 revision, 5 anchors, 2 strokes, 6 note pages, 1 progress record, and 1 settings record.
+- Document IDs, revision IDs, stroke IDs, progress document IDs, anchor ID, `scrollY`, and `ratio` were identical before and after the update.
+
+This covering-update flow is earlier emulator evidence. The `5ce09be` final-candidate check used a clean uninstall/reinstall and did not rely on the update path. The accepted source `d2b6a99` uses the same clean-install/offline smoke flow; the same-key covering-update evidence remains separate.
+
+### SAF And Lifecycle
+
+- Kept the SAF export picker open for more than six seconds and then saved successfully.
+- Confirmed the UI reported “Android 生命周期最终保存已完成” after the transfer became idle.
+- Confirmed the lifecycle fix keeps pause/stop non-blocking, waits for active transfers to settle, performs one coalesced final save, and acknowledges only after the save attempt and transfer idle.
+- Added regression coverage for successful-save input unlock, failed-save transfer-idle acknowledgement, deferred WebView destruction, actual WebView identity, and non-empty SAF destination rejection.
+- Confirmed a corrupt backup is rejected without changing local documents.
+- Confirmed a conflicting backup reports one conflict; “保留本地数据” preserves the local conflict and reports `保留本地冲突 1 项`.
+
+### Medical Textbook
+
+The unchanged private local HTML sample was used. Its identifying filename and hash remain only in the original development repository and are not included in this snapshot.
+
+Evidence from the diagnostic emulator build:
+
+- The 2.60 MB HTML imported and opened in interactive mode.
+- The body, outline, and library statistics were present: 7 interactions, 86 headings, 3 Canvas elements, and 493 SVG elements.
+- MathJax `3.2.2` completed startup; 449 formula containers rendered with 0 MathJax errors and no unprocessed delimiters.
+- All seven course demos were triggered and produced observable changes:
+
+| Demo | Observed Change |
+| --- | --- |
+| `attenuation` | Material width and transmission calculation changed after slider input. |
+| `pixelsize` | Canvas pixel hash and pixel-size/resolution values changed. |
+| `ctwindow` | Bone-window preset changed tissue grayscale and window output. |
+| `backprojection` | 45-angle button changed canvas pixels, angle count, and angular interval. |
+| `filtercore` | Hann kernel changed canvas pixels and reconstruction description. |
+| `fdkvoxel` | Beta/x changes moved the projected voxel and updated mapping output. |
+| `mriweight` | Long TR/TE changed tissue signal fills and classified the result as T2-weighted. |
+
+- An Android `stylus` swipe created one 33-point body stroke in the medical document.
+- Returning to the library and reopening preserved the stroke.
+- A SAF-exported backup contained the medical document, its revision and anchors, the 33-point stroke, 59 medical note pages, reading progress, and reader settings.
+
+The earlier medical import timeout did not reproduce in the diagnostic build. Temporary content-free timing logs showed native import reads completing in hundreds of milliseconds rather than near the 20-second bridge timeout. Because the original timeout was not reproduced, no timeout or bridge behavior was changed without a confirmed root cause. Temporary logs and release WebView debugging were removed afterward.
+
+## Final Artifact Gate
+
+The `10c32f5` current-source debug build passed the offline restore, lifecycle-resume, new-stylus-input, cold-start persistence, and progress-restoration checks above. Whole-branch review fixes then added the unified native-transfer guard, picker-failure cleanup, incremental digests, bounded UTF-8 export, and Android backup Blob removal. Final signed APK/review-ZIP regeneration and the clean-install/offline smoke check are complete. The accepted APK source is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`; the exact APK SHA-256 remains only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar. The later documentation archive commit is separate and does not rebuild or overwrite the accepted artifacts.
+
+## Not Verified
+
+- MatePad covering installation of the delivered APK.
+- Long-term daily-use and storage-quota pressure behavior.
+- Exhaustive Huawei Stylus Gen 3 pressure-curve, hover, and palm-rejection coverage beyond the accepted checklist.
+- Picker/parse-specific failure coverage and extreme large-file behavior.
+- Lifecycle save-failure confirmation and behavior when an abnormally slow transfer exceeds the five-second destruction timeout.
+- Web/PWA release approval.
+- Public stable-release approval.
+
+## Evidence Files
+
+Emulator evidence is kept under ignored `artifacts/android/`, including:
+
+- `emu-medical-stylus.png`
+- `emu-medical-backup-v5.json`
+- `emu-medical-export-picker-ui.xml`
+- `emu-medical-native-timing.log`
+- `emu-backup.json`, `emu-backup-after-update.json`, and `emu-backup-v3.json`
+- conflict, corrupt-backup, update, and lifecycle UI XML captures
+
+Milestone-D physical evidence supplied by the user includes a diagnostic JSON retained only in the original development repository. Its analyzed summary is archived above; no private textbook or note content is copied into this document.
+
+These files are local QA evidence, not private user notes, and are excluded from Git and the review ZIP unless explicitly selected as sanitized evidence.

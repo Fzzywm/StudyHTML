@@ -1,0 +1,1361 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  ChevronRight,
+  GripVertical,
+  ListChecks,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
+  NotebookPen,
+  PanelLeft,
+  PanelRight,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
+import { buildDocumentCopy } from '../core/document';
+import {
+  createSession,
+  isProtocolMessage,
+  isRuntimeHello,
+  isRuntimeUnload,
+  PROTOCOL_VERSION,
+  type ProtocolMessage,
+  type ProtocolType,
+} from '../core/protocol';
+import type {
+  AnnotationSurface,
+  NotePage,
+  OutlineItem,
+  ReadingProgress,
+  ReaderSettings,
+  Stroke,
+  StudyDocument,
+  DocumentRevision,
+} from '../core/types';
+import { runtimeSource } from '../runtime/runtime-source';
+import type { HistoryRollback } from '../runtime/handwriting-core.js';
+import { HandwritingToolbar } from './HandwritingToolbar';
+import { NoteCanvas, type NoteCanvasHandle } from './NoteCanvas';
+import { collectOuterLayout } from '../diagnostics/layout';
+import type { DiagnosticsRecorder, RuntimeDiagnosticsPayload } from '../diagnostics/recorder';
+
+interface ReaderPageProps {
+  document: StudyDocument;
+  documents: StudyDocument[];
+  revision: DocumentRevision;
+  initialStrokes: Stroke[];
+  initialNotePages: NotePage[];
+  initialNotePageId?: string;
+  initialProgress?: ReadingProgress;
+  settings: ReaderSettings;
+  error?: string | null;
+  onSettingsChange: (patch: Partial<ReaderSettings>) => void;
+  onBack: () => void;
+  onSwitchDocument: (document: StudyDocument) => void;
+  onStrokesCommit: (strokes: Stroke[]) => Promise<void>;
+  onStrokesDelete: (
+    ids: string[],
+    documentId: string,
+    revisionId: string,
+    surface: AnnotationSurface,
+    notePageId?: string,
+  ) => Promise<void>;
+  onProgress: (progress: ReadingProgress) => Promise<void>;
+  onEnsureNotePages: (outline: OutlineItem[]) => Promise<NotePage[]>;
+  onNotePageChange: (documentId: string, revisionId: string, notePageId: string) => Promise<void>;
+  onOpenReview?: (documentId: string) => void;
+  initialNavigationAnchor?: string | null;
+  navigationRequest?: { anchorId: string; requestId: number } | null;
+  pwaNotice?: ReactNode;
+  onUnsavedChange?: (unsaved: boolean) => void;
+  diagnostics?: DiagnosticsRecorder;
+  diagnosticsRecording?: boolean;
+  onOpenDiagnostics?: () => void;
+}
+
+export interface ReaderPageHandle {
+  prepareFinalSave: () => Promise<void>;
+  cancelFinalSavePreparation: () => void;
+}
+
+type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
+type HistoryState = { canUndo: boolean; canRedo: boolean };
+
+const inboundTypes: ProtocolType[] = [
+  'READY',
+  'PROGRESS',
+  'STROKE_COMMIT',
+  'STROKES_COMMIT',
+  'STROKE_DELETE',
+  'STROKES_DELETE',
+  'HISTORY_CHANGED',
+  'DIAGNOSTICS_EVENT',
+  'UPDATE_PREPARED',
+  'DOCUMENT_CONFIRMED',
+  'ERROR',
+];
+
+function statusLabel(status: SaveStatus): string {
+  switch (status) {
+    case 'loading':
+      return '正在载入…';
+    case 'saving':
+      return '保存中…';
+    case 'saved':
+      return '已保存';
+    case 'error':
+      return '保存失败';
+  }
+}
+
+function normalizedAnchor(anchorId: string | null): string | null {
+  return anchorId?.replace(/^legacy:/, '') || null;
+}
+
+function findNotePage(pages: NotePage[], anchorId: string | null): NotePage | undefined {
+  const normalized = normalizedAnchor(anchorId);
+  if (normalized) {
+    const matched = pages.find((page) => page.anchorId === normalized);
+    if (matched) return matched;
+  }
+  return pages.find((page) => page.anchorId === null) || pages[0];
+}
+
+function mergeStrokes(current: Stroke[], incoming: Stroke[]): Stroke[] {
+  const byId = new Map(current.map((stroke) => [stroke.id, stroke]));
+  for (const stroke of incoming) byId.set(stroke.id, stroke);
+  return [...byId.values()];
+}
+
+function rollbackStrokes(current: Stroke[], persisted: Stroke[], ids: string[]): Stroke[] {
+  const affected = new Set(ids);
+  return mergeStrokes(
+    current.filter((stroke) => !affected.has(stroke.id)),
+    persisted.filter((stroke) => affected.has(stroke.id)),
+  );
+}
+
+function hasDescendant(outline: OutlineItem[], index: number): boolean {
+  const level = outline[index].level;
+  for (let candidateIndex = index + 1; candidateIndex < outline.length; candidateIndex += 1) {
+    const candidateLevel = outline[candidateIndex].level;
+    if (candidateLevel <= level) return false;
+    if (candidateLevel > level) return true;
+  }
+  return false;
+}
+
+export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function ReaderPage({
+  document,
+  documents,
+  revision,
+  initialStrokes,
+  initialNotePages,
+  initialNotePageId,
+  initialProgress,
+  settings,
+  error,
+  onSettingsChange,
+  onBack,
+  onSwitchDocument,
+  onStrokesCommit,
+  onStrokesDelete,
+  onProgress,
+  onEnsureNotePages,
+  onNotePageChange,
+  onOpenReview = () => undefined,
+  initialNavigationAnchor,
+  navigationRequest,
+  pwaNotice,
+  onUnsavedChange,
+  diagnostics,
+  diagnosticsRecording = false,
+  onOpenDiagnostics,
+}, ref) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const initialSettingsRef = useRef(settings);
+  const portRef = useRef<MessagePort | null>(null);
+  const runtimeWindowRef = useRef<Window | null>(null);
+  const runtimeDiagnosticsEnabledRef = useRef<boolean | null>(null);
+  const initialFrameLoadRef = useRef(false);
+  const communicationRevokedRef = useRef(false);
+  const handshakeClosedRef = useRef(false);
+  const handshakeTimerRef = useRef<number | null>(null);
+  const documentConfirmationRef = useRef<{ challenge: string; timeout: number } | null>(null);
+  const firstInputMarkedRef = useRef(false);
+  const noteCanvasRef = useRef<NoteCanvasHandle>(null);
+  const pendingWritesRef = useRef(0);
+  const pendingWritePromisesRef = useRef(new Set<Promise<boolean>>());
+  const writeFailedRef = useRef(false);
+  const writeFailuresRef = useRef({ stroke: 0, progress: 0, other: 0 });
+  const strokeMutationSequenceRef = useRef(0);
+  const latestStrokeMutationRef = useRef(new Map<string, number>());
+  const persistedStrokeVersionRef = useRef(new Map<string, number>());
+  const bodyStrokesRef = useRef(initialStrokes.filter((stroke) => stroke.surface === 'body'));
+  const noteStrokesRef = useRef(initialStrokes.filter((stroke) => stroke.surface === 'note'));
+  const persistedBodyStrokesRef = useRef(initialStrokes.filter((stroke) => stroke.surface === 'body'));
+  const persistedNoteStrokesRef = useRef(initialStrokes.filter((stroke) => stroke.surface === 'note'));
+  const anchorSyncRef = useRef({ initialized: false, anchor: null as string | null });
+  const progressTimerRef = useRef<number | null>(null);
+  const pendingProgressRef = useRef<ReadingProgress | null>(null);
+  const progressRequestRef = useRef<{ resolve: () => void; timeout: number } | null>(null);
+  const finalSavePreparationRef = useRef<{
+    resolve: (activeInput: boolean) => void;
+    reject: (error: Error) => void;
+    timeout: number;
+  } | null>(null);
+  const finalSaveInputLockedRef = useRef(false);
+  const progressFlushQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const resizingRef = useRef(false);
+  const [sessionId] = useState(createSession);
+  const [nonce] = useState(() => createSession().replace(/[^a-z0-9]/gi, ''));
+  const [runtimeListenerReady, setRuntimeListenerReady] = useState(false);
+  const [ready, setReady] = useState(false);
+  const readyRef = useRef(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [activeAnchor, setActiveAnchor] = useState<string | null>(() => normalizedAnchor(initialProgress?.anchorId || null));
+  const activeAnchorRef = useRef(activeAnchor);
+  activeAnchorRef.current = activeAnchor;
+  const progressRatioRef = useRef(initialProgress?.ratio || 0);
+  const progressFillRef = useRef<HTMLSpanElement>(null);
+  const progressValueRef = useRef<HTMLElement>(null);
+  const [noteStrokes, setNoteStrokes] = useState(() => initialStrokes.filter((stroke) => stroke.surface === 'note'));
+  const [notePages, setNotePages] = useState(initialNotePages);
+  const [activeNotePageId, setActiveNotePageId] = useState(
+    () => {
+      const restored = initialNotePages.find((page) => page.id === initialNotePageId);
+      return restored?.id || findNotePage(initialNotePages, initialProgress?.anchorId || null)?.id || '';
+    },
+  );
+  const activeNotePageIdRef = useRef(activeNotePageId);
+  activeNotePageIdRef.current = activeNotePageId;
+  const [bodyHistory, setBodyHistory] = useState<HistoryState>({ canUndo: false, canRedo: false });
+  const [noteHistory, setNoteHistory] = useState<HistoryState>({ canUndo: false, canRedo: false });
+  const [surface, setSurface] = useState<AnnotationSurface>('body');
+  const [tocOpen, setTocOpen] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const [notesOpen, setNotesOpen] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const [wideLayout, setWideLayout] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const [collapsedTocIds, setCollapsedTocIds] = useState<Set<string>>(() => new Set());
+
+  diagnostics?.count('reader-react-render');
+
+  const unmatchedCount = initialStrokes.filter((stroke) => stroke.unmatched).length;
+  const activeHistory = surface === 'body' ? bodyHistory : noteHistory;
+  const mainNotePageId = notePages.find((page) => page.anchorId === null)?.id || `${document.id}:main`;
+  const outlineIds = useMemo(() => new Set(outline.map((item) => item.id)), [outline]);
+  const notePageIds = useMemo(() => new Set(notePages.map((page) => page.id)), [notePages]);
+  const orderedNotePages = useMemo(() => {
+    const ordered: NotePage[] = [];
+    const seen = new Set<string>();
+    const pagesByAnchor = new Map(
+      notePages.flatMap((page) => page.anchorId === null ? [] : [[page.anchorId, page] as const]),
+    );
+    for (const item of outline) {
+      const page = pagesByAnchor.get(item.id);
+      if (page && !seen.has(page.id)) {
+        seen.add(page.id);
+        ordered.push(page);
+      }
+    }
+    for (const page of notePages) {
+      if (!seen.has(page.id)) {
+        seen.add(page.id);
+        ordered.push(page);
+      }
+    }
+    return ordered;
+  }, [notePages, outline]);
+  const currentNoteStrokes = useMemo(() => noteStrokes.filter((stroke) =>
+    stroke.notePageId ? stroke.notePageId === activeNotePageId : activeNotePageId === mainNotePageId,
+  ), [activeNotePageId, mainNotePageId, noteStrokes]);
+  const orphanNotePageCount = useMemo(() => notePages.filter((page) =>
+    page.anchorId !== null && !outlineIds.has(page.anchorId),
+  ).length, [notePages, outlineIds]);
+  const missingNotePageStrokeCount = useMemo(() => noteStrokes.filter((stroke) =>
+    Boolean(stroke.notePageId) && !notePageIds.has(stroke.notePageId!),
+  ).length, [notePageIds, noteStrokes]);
+  const tocEntries = useMemo(() => outline.map((item, index) => ({
+    item,
+    hasChildren: hasDescendant(outline, index),
+  })), [outline]);
+  const visibleTocEntries = useMemo(() => {
+    let hiddenAboveLevel: number | null = null;
+    return tocEntries.filter((entry) => {
+      if (hiddenAboveLevel !== null && entry.item.level > hiddenAboveLevel) return false;
+      hiddenAboveLevel = null;
+      if (entry.hasChildren && collapsedTocIds.has(entry.item.id)) hiddenAboveLevel = entry.item.level;
+      return true;
+    });
+  }, [collapsedTocIds, tocEntries]);
+  const bodyStrokeAnchorIds = useMemo(() => [...new Set(
+    initialStrokes
+      .filter((stroke) => stroke.surface === 'body')
+      .flatMap((stroke) => stroke.points.map((point) => point.anchor))
+      .filter((anchor): anchor is string => Boolean(anchor)),
+  )], [initialStrokes]);
+
+  const srcDoc = useMemo(() => {
+    const build = () => buildDocumentCopy(revision.html, {
+        interactive: document.trust === 'interactive',
+        runtimeSource,
+        nonce,
+        cacheKey: `${document.id}:${revision.id}:${document.trust}`,
+        bootstrap: {
+          sessionId,
+          nonce,
+          documentId: document.id,
+          revisionId: revision.id,
+          parentOrigin: window.location.origin,
+          interactive: document.trust === 'interactive',
+          adapter: document.adapter,
+          title: document.title,
+          bodyStrokeAnchorIds,
+          settings: {
+            mode: initialSettingsRef.current.mode,
+            tool: initialSettingsRef.current.tool,
+            color: initialSettingsRef.current.color,
+            size: initialSettingsRef.current.size,
+            eraserSize: initialSettingsRef.current.eraserSize,
+            touchDraw: initialSettingsRef.current.touchDraw,
+          },
+        },
+      });
+    return diagnostics ? diagnostics.measure('document-copy', build) : build();
+  }, [bodyStrokeAnchorIds, diagnostics, document.adapter, document.id, document.title, document.trust, nonce, revision.html, revision.id, sessionId]);
+
+  const postToRuntime = useCallback(
+    (type: ProtocolType, payload?: unknown) => {
+      diagnostics?.count('runtime-message-out');
+      portRef.current?.postMessage({ v: PROTOCOL_VERSION, sessionId, type, payload } satisfies ProtocolMessage);
+    },
+    [diagnostics, sessionId],
+  );
+
+  const syncRuntimeDiagnostics = useCallback((enabled: boolean) => {
+    if (runtimeDiagnosticsEnabledRef.current === enabled) return;
+    runtimeDiagnosticsEnabledRef.current = enabled;
+    postToRuntime('SET_DIAGNOSTICS', { enabled });
+  }, [postToRuntime]);
+
+  const requestRuntimeProgress = useCallback((required = false) => {
+    if (!portRef.current) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      progressRequestRef.current?.resolve();
+      const timeout = window.setTimeout(() => {
+        progressRequestRef.current = null;
+        if (required) {
+          setRuntimeError('无法确认最新阅读进度，已取消更新。请稍后重试。');
+          setSaveStatus('error');
+          reject(new Error('无法确认最新阅读进度，已取消更新。请稍后重试。'));
+        } else {
+          resolve();
+        }
+      }, 500);
+      progressRequestRef.current = {
+        timeout,
+        resolve: () => {
+          window.clearTimeout(timeout);
+          progressRequestRef.current = null;
+          resolve();
+        },
+      };
+      postToRuntime('REQUEST_PROGRESS');
+    });
+  }, [postToRuntime]);
+
+  const performWrite = useCallback((
+    operation: () => Promise<void>,
+    kind: 'stroke' | 'progress' | 'other' = 'stroke',
+  ) => {
+    const routineProgress = kind === 'progress';
+    pendingWritesRef.current += 1;
+    if (!routineProgress) {
+      onUnsavedChange?.(true);
+      setSaveStatus('saving');
+    }
+    const promise = (async () => {
+      let success = false;
+      let recovered = false;
+      try {
+        await (diagnostics
+          ? diagnostics.measureAsync(`reader-write:${kind}`, operation)
+          : operation());
+        success = true;
+        recovered = writeFailuresRef.current[kind] > 0;
+        if (recovered) writeFailuresRef.current[kind] -= 1;
+        if (recovered && Object.values(writeFailuresRef.current).every((count) => count === 0)) {
+          writeFailedRef.current = false;
+          setRuntimeError(null);
+        }
+      } catch (error) {
+        writeFailuresRef.current[kind] += 1;
+        writeFailedRef.current = true;
+        setRuntimeError(error instanceof Error ? error.message : '本地保存失败，请检查浏览器存储权限。');
+        if (routineProgress) setSaveStatus('error');
+      } finally {
+        pendingWritesRef.current -= 1;
+        if (!routineProgress) {
+          if (pendingWritesRef.current === 0) {
+            setSaveStatus(writeFailedRef.current ? 'error' : 'saved');
+          }
+          onUnsavedChange?.(pendingWritesRef.current > 0 || writeFailedRef.current);
+        } else if (writeFailedRef.current) {
+          setSaveStatus('error');
+        } else if (recovered && pendingWritesRef.current === 0) {
+          setSaveStatus(writeFailedRef.current ? 'error' : 'saved');
+        }
+      }
+      return success;
+    })();
+    pendingWritePromisesRef.current.add(promise);
+    void promise.finally(() => pendingWritePromisesRef.current.delete(promise));
+    return promise;
+  }, [diagnostics, onUnsavedChange]);
+
+  const beginStrokeMutation = useCallback((ids: string[]) => {
+    const version = ++strokeMutationSequenceRef.current;
+    ids.forEach((id) => latestStrokeMutationRef.current.set(id, version));
+    return version;
+  }, []);
+
+  const currentStrokeIds = useCallback((ids: string[], version: number) => (
+    ids.filter((id) => latestStrokeMutationRef.current.get(id) === version)
+  ), []);
+
+  const recordPersistedStrokeVersion = useCallback((id: string, version: number) => {
+    if (version < (persistedStrokeVersionRef.current.get(id) || 0)) return false;
+    persistedStrokeVersionRef.current.set(id, version);
+    return true;
+  }, []);
+
+  const flushProgress = useCallback((refreshFromRuntime = false) => {
+    const run = async () => {
+      if (refreshFromRuntime) await requestRuntimeProgress();
+      let lastProgress: ReadingProgress | null = null;
+      let lastProgressSaved = true;
+      while (true) {
+        if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+        const progress = pendingProgressRef.current;
+        if (progress) {
+          pendingProgressRef.current = null;
+          lastProgress = progress;
+          lastProgressSaved = await performWrite(() => onProgress(progress), 'progress');
+        }
+        await Promise.all([...pendingWritePromisesRef.current]);
+        if (!pendingProgressRef.current && pendingWritesRef.current === 0) break;
+      }
+      if (lastProgress && !lastProgressSaved && !pendingProgressRef.current) {
+        pendingProgressRef.current = lastProgress;
+      }
+      return lastProgressSaved && !writeFailedRef.current;
+    };
+    const queued = progressFlushQueueRef.current.then(run, run);
+    progressFlushQueueRef.current = queued.then(() => undefined, () => undefined);
+    return queued;
+  }, [onProgress, performWrite, requestRuntimeProgress]);
+
+  const rollbackBodyStrokes = useCallback((ids: string[], rollback?: HistoryRollback) => {
+    bodyStrokesRef.current = rollbackStrokes(
+      bodyStrokesRef.current,
+      persistedBodyStrokesRef.current,
+      ids,
+    );
+    postToRuntime('SYNC_STROKES', {
+      strokes: bodyStrokesRef.current,
+      affectedIds: ids,
+      historyRollback: rollback,
+    });
+  }, [postToRuntime]);
+
+  const commitBodyStrokes = useCallback((incoming: Stroke[], rollback?: HistoryRollback) => {
+    const valid = incoming.filter((stroke) =>
+      stroke.documentId === document.id &&
+      stroke.revisionId === revision.id &&
+      stroke.surface === 'body' &&
+      !stroke.notePageId,
+    );
+    if (!valid.length) return;
+    const ids = valid.map((stroke) => stroke.id);
+    const mutation = beginStrokeMutation(ids);
+    const next = mergeStrokes(bodyStrokesRef.current, valid);
+    bodyStrokesRef.current = next;
+    void performWrite(() => onStrokesCommit(valid)).then((saved) => {
+      if (saved) {
+        const persisted = valid.filter((stroke) => recordPersistedStrokeVersion(stroke.id, mutation));
+        persistedBodyStrokesRef.current = mergeStrokes(persistedBodyStrokesRef.current, persisted);
+        if (rollback) {
+          postToRuntime('HISTORY_COMMITTED', {
+            commandId: rollback.commandId,
+            historyInstanceId: rollback.historyInstanceId,
+          });
+        }
+      } else {
+        const failedIds = currentStrokeIds(ids, mutation);
+        if (failedIds.length) rollbackBodyStrokes(failedIds, rollback);
+        else if (rollback) {
+          postToRuntime('HISTORY_COMMITTED', {
+            commandId: rollback.commandId,
+            historyInstanceId: rollback.historyInstanceId,
+          });
+        }
+      }
+    });
+  }, [beginStrokeMutation, currentStrokeIds, document.id, onStrokesCommit, performWrite, postToRuntime, recordPersistedStrokeVersion, revision.id, rollbackBodyStrokes]);
+
+  const deleteBodyStrokes = useCallback((ids: string[], rollback?: HistoryRollback) => {
+    const known = new Set(bodyStrokesRef.current.map((stroke) => stroke.id));
+    const valid = [...new Set(ids)].filter((id) => known.has(id));
+    if (!valid.length) return;
+    const mutation = beginStrokeMutation(valid);
+    const next = bodyStrokesRef.current.filter((stroke) => !valid.includes(stroke.id));
+    bodyStrokesRef.current = next;
+    void performWrite(() => onStrokesDelete(valid, document.id, revision.id, 'body')).then((saved) => {
+      if (saved) {
+        const persistedIds = new Set(valid.filter((id) => recordPersistedStrokeVersion(id, mutation)));
+        persistedBodyStrokesRef.current = persistedBodyStrokesRef.current.filter((stroke) => !persistedIds.has(stroke.id));
+        if (rollback) {
+          postToRuntime('HISTORY_COMMITTED', {
+            commandId: rollback.commandId,
+            historyInstanceId: rollback.historyInstanceId,
+          });
+        }
+      } else {
+        const failedIds = currentStrokeIds(valid, mutation);
+        if (failedIds.length) rollbackBodyStrokes(failedIds, rollback);
+        else if (rollback) {
+          postToRuntime('HISTORY_COMMITTED', {
+            commandId: rollback.commandId,
+            historyInstanceId: rollback.historyInstanceId,
+          });
+        }
+      }
+    });
+  }, [beginStrokeMutation, currentStrokeIds, document.id, onStrokesDelete, performWrite, postToRuntime, recordPersistedStrokeVersion, revision.id, rollbackBodyStrokes]);
+
+  const handleRuntimeMessage = useCallback(
+    (value: unknown) => {
+      if (!isProtocolMessage(value, sessionId, inboundTypes)) return;
+      diagnostics?.count('runtime-message-in');
+      const payload = (value.payload || {}) as Record<string, unknown>;
+      switch (value.type) {
+        case 'READY': {
+          readyRef.current = true;
+          diagnostics?.mark('reader-ready');
+          const nextOutline = (payload.outline as OutlineItem[]) || [];
+          setOutline(nextOutline);
+          setActiveAnchor(normalizedAnchor(initialProgress?.anchorId || nextOutline[0]?.id || null));
+          void onEnsureNotePages(nextOutline).then(setNotePages).catch((error: unknown) => {
+            setRuntimeError(error instanceof Error ? error.message : '无法创建分页笔记。');
+          });
+          setReady(true);
+          setSaveStatus(writeFailedRef.current ? 'error' : pendingWritesRef.current > 0 ? 'saving' : 'saved');
+          postToRuntime('SET_MODE', { mode: settings.mode });
+          postToRuntime('SET_TOOL', { tool: settings.tool });
+          postToRuntime('SET_COLOR', { color: settings.color });
+          postToRuntime('SET_SIZE', { size: settings.size });
+          postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
+          postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
+          postToRuntime('LOAD_STROKES', { strokes: bodyStrokesRef.current });
+          if (initialProgress) {
+            postToRuntime('RESTORE_PROGRESS', {
+              scrollY: initialProgress.scrollY,
+              ratio: initialProgress.ratio,
+            });
+          }
+          if (initialNavigationAnchor && initialNavigationAnchor !== 'document') {
+            postToRuntime('NAVIGATE', { id: initialNavigationAnchor });
+            setActiveAnchor(initialNavigationAnchor);
+          }
+          break;
+        }
+        case 'PROGRESS': {
+          if (finalSaveInputLockedRef.current) break;
+          const anchorId = typeof payload.anchorId === 'string' ? payload.anchorId : null;
+          const scrollY = Number(payload.scrollY) || 0;
+          const ratio = Number(payload.ratio) || 0;
+          progressRatioRef.current = ratio;
+          if (progressFillRef.current) progressFillRef.current.style.width = `${ratio * 100}%`;
+          if (progressValueRef.current) progressValueRef.current.textContent = `${Math.round(ratio * 100)}%`;
+          if (activeAnchorRef.current !== anchorId) {
+            activeAnchorRef.current = anchorId;
+            setActiveAnchor(anchorId);
+          }
+          pendingProgressRef.current = {
+            id: document.id,
+            documentId: document.id,
+            revisionId: revision.id,
+            anchorId,
+            scrollY,
+            ratio,
+            offset: 0,
+            updatedAt: new Date().toISOString(),
+          };
+          progressRequestRef.current?.resolve();
+          if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+          progressTimerRef.current = window.setTimeout(flushProgress, 500);
+          break;
+        }
+        case 'STROKE_COMMIT': {
+          const stroke = payload.stroke as Stroke;
+          commitBodyStrokes([stroke], payload.historyRollback as HistoryRollback | undefined);
+          break;
+        }
+        case 'STROKES_COMMIT': {
+          commitBodyStrokes(payload.strokes as Stroke[], payload.historyRollback as HistoryRollback | undefined);
+          break;
+        }
+        case 'STROKE_DELETE': {
+          const id = String(payload.id);
+          deleteBodyStrokes([id], payload.historyRollback as HistoryRollback | undefined);
+          break;
+        }
+        case 'STROKES_DELETE': {
+          deleteBodyStrokes(payload.ids as string[], payload.historyRollback as HistoryRollback | undefined);
+          break;
+        }
+        case 'HISTORY_CHANGED':
+          setBodyHistory({
+            canUndo: Boolean(payload.canUndo),
+            canRedo: Boolean(payload.canRedo),
+          });
+          break;
+        case 'ERROR':
+          setRuntimeError(String(payload.message || '文档运行环境发生错误。'));
+          setSaveStatus('error');
+          break;
+        case 'DIAGNOSTICS_EVENT':
+          diagnostics?.ingestRuntime(payload as unknown as RuntimeDiagnosticsPayload);
+          break;
+        case 'UPDATE_PREPARED': {
+          const preparation = finalSavePreparationRef.current;
+          if (!preparation) break;
+          window.clearTimeout(preparation.timeout);
+          finalSavePreparationRef.current = null;
+          preparation.resolve(Boolean(payload.activeInput));
+          break;
+        }
+        case 'DOCUMENT_CONFIRMED': {
+          const confirmation = documentConfirmationRef.current;
+          if (!confirmation || payload.challenge !== confirmation.challenge) break;
+          window.clearTimeout(confirmation.timeout);
+          documentConfirmationRef.current = null;
+          break;
+        }
+      }
+    },
+    [commitBodyStrokes, deleteBodyStrokes, diagnostics, document.id, flushProgress, initialProgress, onEnsureNotePages, performWrite, postToRuntime, revision.id, sessionId, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool],
+  );
+
+  const handleRuntimeHello = useCallback((event: MessageEvent) => {
+    const frameWindow = runtimeWindowRef.current || iframeRef.current?.contentWindow;
+    if (!frameWindow || event.source !== frameWindow || event.origin !== 'null') return;
+    if (handshakeClosedRef.current || communicationRevokedRef.current || portRef.current) return;
+    if (!isRuntimeHello(event.data, sessionId, nonce)) return;
+    runtimeWindowRef.current = frameWindow;
+    if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
+    handshakeTimerRef.current = null;
+    if (documentConfirmationRef.current) window.clearTimeout(documentConfirmationRef.current.timeout);
+    documentConfirmationRef.current = null;
+    const channel = new MessageChannel();
+    portRef.current = channel.port1;
+    channel.port1.onmessage = (messageEvent) => handleRuntimeMessage(messageEvent.data);
+    frameWindow.postMessage(
+      { type: 'STUDYHTML_INIT', sessionId, nonce },
+      '*',
+      [channel.port2],
+    );
+    syncRuntimeDiagnostics(diagnosticsRecording);
+  }, [diagnosticsRecording, handleRuntimeMessage, nonce, sessionId, syncRuntimeDiagnostics]);
+
+  const revokeRuntimeCommunication = useCallback(() => {
+    if (communicationRevokedRef.current) return;
+    communicationRevokedRef.current = true;
+    handshakeClosedRef.current = true;
+    if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
+    handshakeTimerRef.current = null;
+    if (finalSavePreparationRef.current) {
+      window.clearTimeout(finalSavePreparationRef.current.timeout);
+      finalSavePreparationRef.current.reject(new Error('文档通信已撤销，无法完成最终保存准备。'));
+      finalSavePreparationRef.current = null;
+    }
+    if (portRef.current) portRef.current.onmessage = null;
+    portRef.current?.close();
+    portRef.current = null;
+    runtimeDiagnosticsEnabledRef.current = null;
+    readyRef.current = false;
+    setReady(false);
+    setRuntimeError('文档发生了非预期导航，已撤销通信权限。请返回资料库后重新打开。');
+    setSaveStatus('error');
+  }, []);
+
+  const handleRuntimeLifecycle = useCallback((event: MessageEvent) => {
+    const frameWindow = runtimeWindowRef.current;
+    if (event.origin !== 'null') return;
+    if (!isRuntimeUnload(event.data, sessionId, nonce)) return;
+    if (event.source !== null && event.source !== frameWindow) return;
+    if (!portRef.current && !initialFrameLoadRef.current) return;
+    revokeRuntimeCommunication();
+  }, [nonce, revokeRuntimeCommunication, sessionId]);
+
+  useLayoutEffect(() => {
+    window.addEventListener('message', handleRuntimeHello);
+    window.addEventListener('message', handleRuntimeLifecycle);
+    setRuntimeListenerReady(true);
+    return () => {
+      window.removeEventListener('message', handleRuntimeHello);
+      window.removeEventListener('message', handleRuntimeLifecycle);
+    };
+  }, [handleRuntimeHello, handleRuntimeLifecycle]);
+
+  useEffect(() => {
+    if (!ready) return;
+    syncRuntimeDiagnostics(diagnosticsRecording);
+  }, [diagnosticsRecording, ready, syncRuntimeDiagnostics]);
+
+  useEffect(() => {
+    if (!ready || !diagnosticsRecording) return;
+    let secondFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => diagnostics?.mark('reader-first-frame'));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [diagnostics, diagnosticsRecording, ready]);
+
+  useEffect(() => {
+    if (!diagnosticsRecording || !diagnostics) return;
+    const capture = () => {
+      const layout = collectOuterLayout();
+      if (layout) diagnostics.captureOuterLayout(layout);
+    };
+    capture();
+    const interval = window.setInterval(capture, 1000);
+    window.addEventListener('resize', capture);
+    window.addEventListener('orientationchange', capture);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('resize', capture);
+      window.removeEventListener('orientationchange', capture);
+    };
+  }, [diagnostics, diagnosticsRecording, notesOpen, settings.layout, tocOpen]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1100px)');
+    const updateLayout = () => {
+      setWideLayout(media.matches);
+      setTocOpen(media.matches);
+      setNotesOpen(media.matches);
+    };
+    media.addEventListener('change', updateLayout);
+    return () => media.removeEventListener('change', updateLayout);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    postToRuntime('SET_MODE', { mode: settings.mode });
+    postToRuntime('SET_TOOL', { tool: settings.tool });
+    postToRuntime('SET_COLOR', { color: settings.color });
+    postToRuntime('SET_SIZE', { size: settings.size });
+    postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
+    postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
+  }, [postToRuntime, ready, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool]);
+
+  useEffect(() => {
+    if (!ready || !navigationRequest || navigationRequest.anchorId === 'document') return;
+    postToRuntime('NAVIGATE', { id: navigationRequest.anchorId });
+    setActiveAnchor(navigationRequest.anchorId);
+  }, [navigationRequest, postToRuntime, ready]);
+
+  useEffect(() => {
+    if (!outline.length) return;
+    if (!anchorSyncRef.current.initialized) {
+      if (initialNotePageId && notePages.some((page) => page.id === initialNotePageId)) {
+        anchorSyncRef.current = { initialized: true, anchor: activeAnchor };
+        return;
+      }
+      const initialPage = findNotePage(notePages, activeAnchor);
+      if (!initialPage) return;
+      anchorSyncRef.current = { initialized: true, anchor: activeAnchor };
+      setActiveNotePageId(initialPage.id);
+      return;
+    }
+    if (anchorSyncRef.current.anchor === activeAnchor) return;
+    anchorSyncRef.current.anchor = activeAnchor;
+    const page = findNotePage(notePages, activeAnchor);
+    if (page) setActiveNotePageId(page.id);
+    setNoteHistory({ canUndo: false, canRedo: false });
+  }, [activeAnchor, initialNotePageId, notePages, outline.length]);
+
+  useEffect(() => {
+    if (activeNotePageId && notePages.some((page) => page.id === activeNotePageId)) return;
+    const page = findNotePage(notePages, activeAnchor);
+    if (page) setActiveNotePageId(page.id);
+  }, [activeAnchor, activeNotePageId, notePages]);
+
+  useEffect(
+    () => () => {
+      if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
+      if (documentConfirmationRef.current) window.clearTimeout(documentConfirmationRef.current.timeout);
+      portRef.current?.close();
+      portRef.current = null;
+      void flushProgress();
+    },
+    [flushProgress],
+  );
+
+  const cancelFinalSavePreparation = useCallback(() => {
+    finalSaveInputLockedRef.current = false;
+    const preparation = finalSavePreparationRef.current;
+    if (preparation) {
+      window.clearTimeout(preparation.timeout);
+      finalSavePreparationRef.current = null;
+      preparation.reject(new Error('最终保存准备已取消。'));
+    }
+    noteCanvasRef.current?.cancelFinalSavePreparation();
+    postToRuntime('CANCEL_UPDATE_PREPARATION');
+  }, [postToRuntime]);
+
+  const prepareFinalSave = useCallback(async () => {
+    if (finalSavePreparationRef.current) throw new Error('最终保存准备已在进行，请稍候。');
+    if (noteCanvasRef.current && !noteCanvasRef.current.prepareFinalSave()) {
+      throw new Error('请先完成当前笔记笔划，再进行最终保存。');
+    }
+    if (!readyRef.current || !portRef.current) {
+      noteCanvasRef.current?.cancelFinalSavePreparation();
+      throw new Error('文档仍在载入或通信不可用，请稍后再保存。');
+    }
+    try {
+      const activeInput = await new Promise<boolean>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          finalSavePreparationRef.current = null;
+          reject(new Error('文档未确认最终保存准备状态，已取消保存。请稍后重试。'));
+        }, 3000);
+        finalSavePreparationRef.current = { resolve, reject, timeout };
+        postToRuntime('PREPARE_UPDATE');
+      });
+      if (activeInput) throw new Error('请先完成正文笔划，再进行最终保存。');
+      const flushed = await flushProgress(false);
+      if (!flushed) throw new Error('最终保存失败，已取消保存。请解决保存错误后重试。');
+      finalSaveInputLockedRef.current = true;
+    } catch (error) {
+      finalSaveInputLockedRef.current = false;
+      noteCanvasRef.current?.cancelFinalSavePreparation();
+      postToRuntime('CANCEL_UPDATE_PREPARATION');
+      throw error;
+    }
+  }, [flushProgress, postToRuntime]);
+
+  useImperativeHandle(ref, () => ({
+    prepareFinalSave,
+    cancelFinalSavePreparation,
+  }), [cancelFinalSavePreparation, prepareFinalSave]);
+
+  useEffect(() => {
+    const flush = () => void flushProgress(true);
+    const handleVisibility = () => {
+      if (window.document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [flushProgress]);
+
+  function handleFrameLoad() {
+    diagnostics?.mark('iframe-load');
+    if (communicationRevokedRef.current) return;
+    if (initialFrameLoadRef.current) {
+      if (!portRef.current || documentConfirmationRef.current) {
+        revokeRuntimeCommunication();
+        return;
+      }
+      const challenge = createSession();
+      const timeout = window.setTimeout(revokeRuntimeCommunication, 750);
+      documentConfirmationRef.current = { challenge, timeout };
+      postToRuntime('CONFIRM_DOCUMENT', { challenge });
+      return;
+    }
+    initialFrameLoadRef.current = true;
+    runtimeWindowRef.current = iframeRef.current?.contentWindow || null;
+    if (portRef.current) return;
+    handshakeTimerRef.current = window.setTimeout(() => {
+      handshakeTimerRef.current = null;
+      handshakeClosedRef.current = true;
+      setRuntimeError('文档通信握手失败，已拒绝建立读写通道。请返回资料库后重新打开。');
+      setSaveStatus('error');
+    }, 3000);
+  }
+
+  function markFirstReaderInput() {
+    if (firstInputMarkedRef.current || !diagnostics?.isRecording()) return;
+    firstInputMarkedRef.current = true;
+    diagnostics.mark('reader-first-input');
+  }
+
+  async function handleNoteCommitBatch(incoming: Stroke[], rollback?: HistoryRollback) {
+    const valid = incoming.every((stroke) =>
+      stroke.documentId === document.id &&
+      stroke.revisionId === revision.id &&
+      stroke.surface === 'note' &&
+      stroke.notePageId === activeNotePageId,
+    );
+    if (!incoming.length) return;
+    if (!valid || !activeNotePageId) {
+      setRuntimeError('笔记笔划与当前文档或笔记页不匹配，已拒绝写入。');
+      return;
+    }
+    const ids = incoming.map((stroke) => stroke.id);
+    const mutation = beginStrokeMutation(ids);
+    const next = mergeStrokes(noteStrokesRef.current, incoming);
+    noteStrokesRef.current = next;
+    setNoteStrokes(next);
+    const saved = await performWrite(() => onStrokesCommit(incoming));
+    if (saved) {
+      const persisted = incoming.filter((stroke) => recordPersistedStrokeVersion(stroke.id, mutation));
+      persistedNoteStrokesRef.current = mergeStrokes(persistedNoteStrokesRef.current, persisted);
+    } else {
+      const affectedIds = currentStrokeIds(ids, mutation);
+      if (!affectedIds.length) return;
+      noteStrokesRef.current = rollbackStrokes(
+        noteStrokesRef.current,
+        persistedNoteStrokesRef.current,
+        affectedIds,
+      );
+      setNoteStrokes(noteStrokesRef.current);
+      if (activeNotePageIdRef.current === activeNotePageId) {
+        noteCanvasRef.current?.reconcile(noteStrokesRef.current, affectedIds, rollback);
+      }
+    }
+  }
+
+  function handleNoteCommit(stroke: Stroke, rollback?: HistoryRollback): Promise<void> {
+    return handleNoteCommitBatch([stroke], rollback);
+  }
+
+  async function handleNoteDeleteBatch(ids: string[], rollback?: HistoryRollback) {
+    const pageStrokeIds = new Set(
+      noteStrokesRef.current
+        .filter((stroke) => stroke.notePageId === activeNotePageId)
+        .map((stroke) => stroke.id),
+    );
+    const valid = [...new Set(ids)].filter((id) => pageStrokeIds.has(id));
+    if (!valid.length) return;
+    const mutation = beginStrokeMutation(valid);
+    const next = noteStrokesRef.current.filter((stroke) => !valid.includes(stroke.id));
+    noteStrokesRef.current = next;
+    setNoteStrokes(next);
+    const saved = await performWrite(() =>
+      onStrokesDelete(valid, document.id, revision.id, 'note', activeNotePageId),
+    );
+    if (saved) {
+      const persistedIds = new Set(valid.filter((id) => recordPersistedStrokeVersion(id, mutation)));
+      persistedNoteStrokesRef.current = persistedNoteStrokesRef.current.filter((stroke) => !persistedIds.has(stroke.id));
+    } else {
+      const affectedIds = currentStrokeIds(valid, mutation);
+      if (!affectedIds.length) return;
+      noteStrokesRef.current = rollbackStrokes(
+        noteStrokesRef.current,
+        persistedNoteStrokesRef.current,
+        affectedIds,
+      );
+      setNoteStrokes(noteStrokesRef.current);
+      if (activeNotePageIdRef.current === activeNotePageId) {
+        noteCanvasRef.current?.reconcile(noteStrokesRef.current, affectedIds, rollback);
+      }
+    }
+  }
+
+  function handleNoteDelete(id: string, rollback?: HistoryRollback): Promise<void> {
+    return handleNoteDeleteBatch([id], rollback);
+  }
+
+  function handleSurfaceChange(next: AnnotationSurface) {
+    setSurface(next);
+    if (next === 'note') setNotesOpen(true);
+  }
+
+  function handleUndo() {
+    if (surface === 'body') postToRuntime('UNDO');
+    else noteCanvasRef.current?.undo();
+  }
+
+  function handleRedo() {
+    if (surface === 'body') postToRuntime('REDO');
+    else noteCanvasRef.current?.redo();
+  }
+
+  function handleClear() {
+    if (!window.confirm('清空当前表面的全部批注？此操作可以通过撤销恢复。')) return;
+    if (surface === 'body') postToRuntime('CLEAR');
+    else noteCanvasRef.current?.clear();
+  }
+
+  function navigateTo(id: string) {
+    postToRuntime('NAVIGATE', { id });
+    setActiveAnchor(id);
+    if (!wideLayout) setTocOpen(false);
+  }
+
+  function toggleTocItem(id: string) {
+    setCollapsedTocIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBack() {
+    const flushed = await flushProgress(true);
+    if (!flushed) return;
+    onBack();
+  }
+
+  async function handleSwitchDocument(documentId: string) {
+    if (documentId === document.id) return;
+    const flushed = await flushProgress(true);
+    if (!flushed) return;
+    const next = documents.find((candidate) => candidate.id === documentId);
+    if (next) onSwitchDocument(next);
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    resizingRef.current = true;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events used by tests do not have an active pointer.
+    }
+  }
+
+  function resizeNotes(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!resizingRef.current) return;
+    const width = Math.max(280, Math.min(560, window.innerWidth - event.clientX));
+    onSettingsChange({ notesWidth: Math.round(width) });
+  }
+
+  function stopResize(event: ReactPointerEvent<HTMLDivElement>) {
+    resizingRef.current = false;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Capture may already be released by the browser.
+    }
+  }
+
+  const readerStyle = {
+    '--notes-width': `${settings.notesWidth}px`,
+    '--toc-width': '248px',
+  } as CSSProperties;
+
+  return (
+    <div
+      className={`reader-page ${settings.layout}`}
+      style={readerStyle}
+      data-testid="reader-page"
+      onPointerDownCapture={markFirstReaderInput}
+      onKeyDownCapture={markFirstReaderInput}
+    >
+      <header className="reader-header">
+        <button type="button" className="icon-button back-button" aria-label="返回资料库" title="返回资料库" onClick={() => void handleBack()}>
+          <ArrowLeft size={20} />
+        </button>
+        <div className="reader-title-block">
+          <strong title={document.title}>{document.title}</strong>
+          <span>
+            {document.trust === 'interactive' ? <Zap size={13} /> : <ShieldCheck size={13} />}
+            {document.trust === 'interactive' ? '交互模式' : '安全模式'}
+          </span>
+        </div>
+        <label className="reader-document-switch" title="切换文档">
+          <ArrowLeftRight size={15} />
+          <select
+            aria-label="切换文档"
+            data-testid="document-switch"
+            value={document.id}
+            onChange={(event) => void handleSwitchDocument(event.target.value)}
+          >
+            {documents.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>{candidate.title}</option>
+            ))}
+          </select>
+        </label>
+        <div className={`save-status ${saveStatus}`} data-testid="reader-status" role="status">
+          {saveStatus === 'saving' || saveStatus === 'loading' ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
+          {statusLabel(saveStatus)}
+        </div>
+        <div className="reader-header-actions">
+          {onOpenDiagnostics && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="打开真机诊断"
+              title="真机诊断"
+              data-testid="open-reader-diagnostics"
+              onClick={onOpenDiagnostics}
+            >
+              <Activity size={19} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            aria-label="复习"
+            title="复习"
+            data-testid="open-review"
+            onClick={() => onOpenReview(document.id)}
+          >
+            <ListChecks size={16} />
+            <span>复习</span>
+          </button>
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            onClick={() => onSettingsChange({ layout: settings.layout === 'fixed' ? 'adaptive' : 'fixed' })}
+            title={settings.layout === 'fixed' ? '切换为自适应阅读' : '切换为固定排版'}
+          >
+            {settings.layout === 'fixed' ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+            <span>{settings.layout === 'fixed' ? '固定排版' : '自适应'}</span>
+          </button>
+          <button
+            type="button"
+            className={`icon-button ${tocOpen ? 'active' : ''}`}
+            aria-label="章节目录"
+            aria-expanded={tocOpen}
+            title="章节目录"
+            data-testid="toggle-toc"
+            onClick={() => setTocOpen((open) => !open)}
+          >
+            <PanelLeft size={19} />
+          </button>
+          <button
+            type="button"
+            className={`icon-button ${notesOpen ? 'active' : ''}`}
+            aria-label="笔记栏"
+            aria-expanded={notesOpen}
+            title="笔记栏"
+            data-testid="toggle-notes"
+            onClick={() => setNotesOpen((open) => !open)}
+          >
+            <PanelRight size={19} />
+          </button>
+        </div>
+      </header>
+
+      <HandwritingToolbar
+        settings={settings}
+        surface={surface}
+        canUndo={activeHistory.canUndo}
+        canRedo={activeHistory.canRedo}
+        onChange={onSettingsChange}
+        onSurfaceChange={handleSurfaceChange}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onClear={handleClear}
+      />
+
+      {pwaNotice}
+
+      {(error || runtimeError || document.externalResources.length > 0 || document.trust === 'static' || document.annotationMode === 'region' || document.compatibilityNotes.length > 0 || unmatchedCount > 0 || (ready && orphanNotePageCount > 0) || missingNotePageStrokeCount > 0) && (
+        <div className="reader-notices">
+          {error && <div className="notice error" role="alert">{error}</div>}
+          {runtimeError && <div className="notice error" role="alert">{runtimeError}</div>}
+          {document.trust === 'static' && (
+            <div className="notice warning">
+              安全阅读已禁用原文脚本。交互演示、Canvas 动画和公式脚本不会运行；需要时请返回资料库并重新以交互模式导入。
+            </div>
+          )}
+          {document.externalResources.length > 0 && (
+            <div className="notice warning">
+              检测到 {document.externalResources.length} 个外部或相对路径资源，隔离环境不会加载它们：
+              {' '}{document.externalResources.slice(0, 5).map((resource) => resource.url).join('、')}
+              {document.externalResources.length > 5 ? '…' : ''}。此文档不能视为完全离线自包含。
+            </div>
+          )}
+          {document.annotationMode === 'region' && (
+            <div className="notice warning">
+              {document.compatibilityNotes.join(' ') || '此页面使用固定布局区域批注，布局变化可能导致批注偏移；独立笔记页不受影响。'}
+            </div>
+          )}
+          {unmatchedCount > 0 && (
+            <div className="notice warning">
+              已保留 {unmatchedCount} 条无法匹配当前版本锚点的历史笔迹，它们不会被静默丢弃，也不会在正文中渲染。
+            </div>
+          )}
+          {ready && orphanNotePageCount > 0 && (
+            <div className="notice warning">
+              已保留 {orphanNotePageCount} 个当前目录未匹配的笔记页，可在笔记页下拉框中继续访问。
+            </div>
+          )}
+          {missingNotePageStrokeCount > 0 && (
+            <div className="notice warning">
+              已保留 {missingNotePageStrokeCount} 条笔记页记录缺失的历史笔划；它们不会在正文或笔记画布中渲染，也不会被静默删除。
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        className={`reader-workspace ${tocOpen ? '' : 'toc-is-closed'} ${notesOpen ? '' : 'notes-is-closed'}`}
+      >
+        {!wideLayout && (tocOpen || notesOpen) && (
+          <button
+            type="button"
+            className="drawer-scrim"
+            aria-label="关闭抽屉"
+            onClick={() => {
+              setTocOpen(false);
+              setNotesOpen(false);
+            }}
+          />
+        )}
+
+        <aside className={`toc-panel ${tocOpen ? 'is-open' : ''}`} data-testid="toc-panel" aria-hidden={!tocOpen}>
+          <div className="panel-heading">
+            <div><BookOpen size={17} /><strong>章节目录</strong></div>
+            <span>{outline.length}</span>
+          </div>
+          <nav className="toc-list" aria-label="章节目录">
+            {outline.length === 0 ? (
+              <p className="panel-empty">此文档没有可识别的标题。</p>
+            ) : (
+              visibleTocEntries.map(({ item, hasChildren }) => {
+                const collapsed = collapsedTocIds.has(item.id);
+                return (
+                  <div key={item.id} className={`toc-entry level-${item.level}`}>
+                    {hasChildren ? (
+                      <button
+                        type="button"
+                        className={`toc-fold ${collapsed ? 'collapsed' : ''}`}
+                        aria-label={`${collapsed ? '展开' : '折叠'} ${item.text}`}
+                        aria-expanded={!collapsed}
+                        title={`${collapsed ? '展开' : '折叠'}子目录`}
+                        onClick={() => toggleTocItem(item.id)}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    ) : <span className="toc-fold-spacer" />}
+                    <button
+                      type="button"
+                      className={`toc-item ${activeAnchor === item.id ? 'active' : ''}`}
+                      onClick={() => navigateTo(item.id)}
+                      title={item.text}
+                    >
+                      {item.text}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </nav>
+          <div className="reading-progress">
+            <div><span>阅读位置</span><strong ref={progressValueRef}>{Math.round(progressRatioRef.current * 100)}%</strong></div>
+            <div className="progress-track"><span ref={progressFillRef} style={{ width: `${progressRatioRef.current * 100}%` }} /></div>
+          </div>
+        </aside>
+
+        <main className="document-stage" aria-label="文档阅读区域">
+          <div className="document-scroll">
+            {runtimeListenerReady && (
+              <iframe
+                ref={iframeRef}
+                className="document-frame"
+                data-testid="reader-frame"
+                title={document.title}
+                srcDoc={srcDoc}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                onLoad={handleFrameLoad}
+              />
+            )}
+          </div>
+        </main>
+
+        <aside className={`notes-panel ${notesOpen ? 'is-open' : ''}`} data-testid="notes-panel" aria-hidden={!notesOpen}>
+          <div
+            className="notes-resizer"
+            role="separator"
+            aria-label="调整笔记栏宽度"
+            aria-orientation="vertical"
+            onPointerDown={startResize}
+            onPointerMove={resizeNotes}
+            onPointerUp={stopResize}
+            onPointerCancel={stopResize}
+          >
+            <GripVertical size={16} />
+          </div>
+          <div className="panel-heading">
+            <div><NotebookPen size={17} /><strong>独立笔记</strong></div>
+            <span>{currentNoteStrokes.length} 笔</span>
+          </div>
+          <label className="note-page-picker">
+            <span>当前页</span>
+            <select
+              value={activeNotePageId}
+              aria-label="笔记页"
+              data-testid="note-page-select"
+              onChange={(event) => {
+                const notePageId = event.target.value;
+                setActiveNotePageId(notePageId);
+                void performWrite(() => onNotePageChange(document.id, revision.id, notePageId), 'other');
+              }}
+            >
+              {orderedNotePages.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.title}{page.anchorId !== null && !outlineIds.has(page.anchorId) ? '（未匹配）' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="notes-canvas-scroll">
+            {activeNotePageId ? (
+              <NoteCanvas
+                key={activeNotePageId}
+                ref={noteCanvasRef}
+                documentId={document.id}
+                revisionId={revision.id}
+                notePageId={activeNotePageId}
+                strokes={currentNoteStrokes}
+                settings={settings}
+                onCommit={handleNoteCommit}
+                onCommitBatch={handleNoteCommitBatch}
+                onDelete={handleNoteDelete}
+                onDeleteBatch={handleNoteDeleteBatch}
+                onHistoryChange={setNoteHistory}
+                diagnostics={diagnostics}
+              />
+            ) : (
+              <p className="panel-empty">正在准备笔记页…</p>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+});

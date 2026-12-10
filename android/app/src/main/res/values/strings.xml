@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StudyHTML</string>
+    <string name="unsafe_webview">此 Android WebView 不支持安全消息接口，已停止加载以保护本地资料。请更新 Android System WebView 后重试。</string>
+</resources>

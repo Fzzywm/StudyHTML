@@ -1,0 +1,618 @@
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  Activity,
+  ArrowLeftRight,
+  BookOpen,
+  Clock3,
+  Download,
+  FileCode2,
+  FileJson,
+  FileText,
+  FolderOpen,
+  History,
+  ListChecks,
+  LoaderCircle,
+  Pencil,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Star,
+  Trash2,
+  Upload,
+  X,
+  Zap,
+} from 'lucide-react';
+import type { DocumentRevisionSummary, LibraryDocument } from '../core/types';
+import { APP_VERSION } from '../version';
+
+interface LibraryPageProps {
+  documents: LibraryDocument[];
+  importing: boolean;
+  jsonImporting?: boolean;
+  backupBusy?: boolean;
+  restoreBusy?: boolean;
+  error: string | null;
+  message?: string | null;
+  onChooseFile: (file: File) => void;
+  onRequestHtmlFile?: () => void;
+  onImportJsonFile: (file: File) => void;
+  onRequestLegacyFile?: () => void;
+  onCreateBackup: () => Promise<void>;
+  onRestoreBackupFile: (file: File) => void;
+  onRequestBackupFile?: () => void;
+  onOpenReview: (documentId?: string) => void;
+  onOpen: (document: LibraryDocument) => void;
+  onToggleFlag: (document: LibraryDocument, flag: 'favorite' | 'review') => void;
+  onUpdateMetadata: (documentId: string, input: { title: string; course: string }) => Promise<void>;
+  onDeleteDocument: (document: LibraryDocument) => Promise<void>;
+  revisions: DocumentRevisionSummary[];
+  revisionsLoading: boolean;
+  onLoadRevisions: (documentId: string) => Promise<void>;
+  onImportRevisionFile: (documentId: string, file: File) => void;
+  onRequestRevisionFile?: (documentId: string) => void;
+  onSwitchRevision: (documentId: string, revisionId: string) => Promise<void>;
+  onDeleteRevision: (documentId: string, revisionId: string) => Promise<void>;
+  pwaNotice?: ReactNode;
+  onOpenDiagnostics?: () => void;
+}
+
+type LibraryFilter = 'all' | 'recent' | 'favorite' | 'review';
+
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+const filters: Array<{ value: LibraryFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'recent', label: '最近阅读' },
+  { value: 'favorite', label: '收藏' },
+  { value: 'review', label: '待复习' },
+];
+
+export function LibraryPage({
+  documents,
+  importing,
+  jsonImporting = false,
+  backupBusy = false,
+  restoreBusy = false,
+  error,
+  message,
+  onChooseFile,
+  onRequestHtmlFile,
+  onImportJsonFile,
+  onRequestLegacyFile,
+  onCreateBackup,
+  onRestoreBackupFile,
+  onRequestBackupFile,
+  onOpenReview,
+  onOpen,
+  onToggleFlag,
+  onUpdateMetadata,
+  onDeleteDocument,
+  revisions,
+  revisionsLoading,
+  onLoadRevisions,
+  onImportRevisionFile,
+  onRequestRevisionFile,
+  onSwitchRevision,
+  onDeleteRevision,
+  pwaNotice,
+  onOpenDiagnostics,
+}: LibraryPageProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const revisionInputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [course, setCourse] = useState('');
+  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [dragging, setDragging] = useState(false);
+  const [managingId, setManagingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCourse, setEditCourse] = useState('');
+  const [managingBusy, setManagingBusy] = useState(false);
+  const transferBusy = backupBusy || restoreBusy;
+  const managing = useMemo(
+    () => documents.find((document) => document.id === managingId) || null,
+    [documents, managingId],
+  );
+
+  const courses = useMemo(
+    () => [...new Set(documents.map((document) => document.course).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    [documents],
+  );
+  const filtered = useMemo(() => {
+    const terms = deferredQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return documents.filter((document) => {
+      if (course && document.course !== course) return false;
+      if (filter === 'recent' && !document.lastReadAt) return false;
+      if (filter === 'favorite' && !document.favorite) return false;
+      if (filter === 'review' && !document.review) return false;
+      const searchable = [document.title, document.fileName, document.course, document.adapter]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+  }, [course, deferredQuery, documents, filter]);
+
+  function openManager(document: LibraryDocument) {
+    setManagingId(document.id);
+    setEditTitle(document.title);
+    setEditCourse(document.course);
+    void onLoadRevisions(document.id);
+  }
+
+  async function saveMetadata() {
+    if (!managing || managingBusy) return;
+    setManagingBusy(true);
+    try {
+      await onUpdateMetadata(managing.id, { title: editTitle, course: editCourse });
+      setManagingId(null);
+    } catch {
+      // The parent exposes the persistence error; keep the dialog open for retry.
+    } finally {
+      setManagingBusy(false);
+    }
+  }
+
+  async function removeManagingDocument() {
+    if (!managing || managingBusy) return;
+    if (!window.confirm(`删除“${managing.title}”及其全部本地笔迹、笔记和进度？此操作不可撤销。`)) return;
+    setManagingBusy(true);
+    try {
+      await onDeleteDocument(managing);
+      setManagingId(null);
+    } catch {
+      // The parent exposes the persistence error; keep the dialog open for retry.
+    } finally {
+      setManagingBusy(false);
+    }
+  }
+
+  async function switchRevision(revision: DocumentRevisionSummary) {
+    if (!managing || managingBusy || revision.id === managing.currentRevisionId) return;
+    setManagingBusy(true);
+    try {
+      await onSwitchRevision(managing.id, revision.id);
+    } catch {
+      // The parent exposes the persistence error; keep the dialog open for retry.
+    } finally {
+      setManagingBusy(false);
+    }
+  }
+
+  async function removeRevision(revision: DocumentRevisionSummary) {
+    if (!managing || managingBusy || revision.id === managing.currentRevisionId) return;
+    const label = revision.sourceFileName || revision.id;
+    if (!window.confirm(`删除版本“${label}”及其 ${revision.strokeCount} 条笔迹、${revision.notePageCount} 个笔记页、学习状态和阅读进度？此操作不可撤销。`)) return;
+    setManagingBusy(true);
+    try {
+      await onDeleteRevision(managing.id, revision.id);
+    } catch {
+      // The parent exposes the persistence error; keep the dialog open for retry.
+    } finally {
+      setManagingBusy(false);
+    }
+  }
+
+  return (
+    <div className="library-page">
+      <header className="library-header">
+        <div className="brand-mark" aria-hidden="true"><BookOpen size={22} /></div>
+        <div>
+          <div className="brand-name">StudyHTML</div>
+          <div className="brand-subtitle">
+            <span>本地优先的交互式 HTML 笔记阅读器</span>
+            <span className="app-version" data-testid="app-version">版本 {APP_VERSION}</span>
+          </div>
+        </div>
+      </header>
+
+      {pwaNotice}
+
+      <main className="library-main">
+        <section className="library-intro">
+          <div>
+            <h1>资料库</h1>
+            <p>导入 HTML 学习资料，在隔离环境中阅读、批注和保存。文件不会上传到服务器。</p>
+          </div>
+          <div className="library-actions">
+            {onOpenDiagnostics && (
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="open-diagnostics"
+                onClick={onOpenDiagnostics}
+              >
+                <Activity size={18} />
+                诊断
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="open-review"
+              disabled={documents.length === 0 || transferBusy}
+              onClick={() => onOpenReview()}
+            >
+              <ListChecks size={18} />
+              复习
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="backup-json"
+              disabled={transferBusy}
+              onClick={() => void onCreateBackup()}
+            >
+              <Download size={18} />
+              {backupBusy ? '正在备份…' : '备份 JSON'}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="restore-backup"
+              disabled={transferBusy}
+              onClick={() => onRequestBackupFile ? onRequestBackupFile() : backupInputRef.current?.click()}
+            >
+              <Upload size={18} />
+              {restoreBusy ? '正在恢复…' : '恢复备份'}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="import-json"
+              disabled={jsonImporting || documents.length === 0 || transferBusy}
+              onClick={() => onRequestLegacyFile ? onRequestLegacyFile() : jsonInputRef.current?.click()}
+            >
+              <FileJson size={18} />
+              {jsonImporting ? '正在导入…' : '导入旧 JSON 笔记'}
+            </button>
+            <button
+              type="button"
+              className="primary-button"
+              data-testid="import-html"
+              disabled={importing || transferBusy}
+              onClick={() => onRequestHtmlFile ? onRequestHtmlFile() : inputRef.current?.click()}
+            >
+              <Upload size={18} />
+              {importing ? '正在导入…' : '导入 HTML'}
+            </button>
+          </div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".html,.htm,text/html"
+            hidden
+            data-testid="file-input"
+            disabled={transferBusy}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onChooseFile(file);
+              event.target.value = '';
+            }}
+          />
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            data-testid="backup-file-input"
+            disabled={transferBusy}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onRestoreBackupFile(file);
+              event.target.value = '';
+            }}
+          />
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            data-testid="json-file-input"
+            disabled={transferBusy}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onImportJsonFile(file);
+              event.target.value = '';
+            }}
+          />
+        </section>
+
+        {error && <div className="notice error" role="alert">{error}</div>}
+        {message && <div className="notice success" role="status">{message}</div>}
+
+        <section
+          className={`drop-zone ${dragging ? 'dragging' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            const file = event.dataTransfer.files[0];
+            if (file) onChooseFile(file);
+          }}
+        >
+          <FileCode2 size={28} />
+          <div>
+            <strong>把 HTML 文件拖到这里</strong>
+            <span>首次导入默认安全阅读，交互脚本需要你明确启用。</span>
+          </div>
+        </section>
+
+        <section className="library-list-section">
+          <div className="list-heading">
+            <div>
+              <h2>最近阅读</h2>
+              <span data-testid="library-result-count" role="status" aria-live="polite">
+                {filtered.length} / {documents.length} 份本地资料
+              </span>
+            </div>
+            <label className="search-field">
+              <Search size={17} />
+              <input
+                type="search"
+                placeholder="搜索标题、文件名或课程"
+                aria-label="搜索资料"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="library-filters">
+            <div className="filter-chips" aria-label="资料筛选">
+              {filters.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={filter === item.value ? 'active' : ''}
+                  aria-pressed={filter === item.value}
+                  data-testid={`filter-${item.value}`}
+                  onClick={() => setFilter(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <label className="course-filter">
+              <FolderOpen size={16} />
+              <span>课程</span>
+              <select aria-label="课程分类" value={course} onChange={(event) => setCourse(event.target.value)}>
+                <option value="">全部课程</option>
+                {courses.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="empty-state">
+              <FileText size={34} />
+              <strong>{query || course || filter !== 'all' ? '没有匹配的资料' : '资料库还是空的'}</strong>
+              <span>{query || course || filter !== 'all' ? '调整搜索或筛选条件试试。' : '导入第一份 HTML 资料后，它会出现在这里。'}</span>
+            </div>
+          ) : (
+            <div className="document-list" data-testid="document-list">
+              {filtered.map((document) => (
+                <article key={document.id} className="document-row">
+                  <div className="document-icon"><FileText size={21} /></div>
+                  <div className="document-main">
+                    <button type="button" className="document-title" onClick={() => onOpen(document)}>
+                      {document.title}
+                    </button>
+                    <div className="document-meta">
+                      <span>{document.fileName}</span>
+                      <span>{formatSize(document.size)}</span>
+                      <span>{document.stats.demos} 个交互</span>
+                      <span>{document.stats.headings} 个标题</span>
+                    </div>
+                  </div>
+                  <div className="document-badges">
+                    <span className={`badge ${document.trust}`}>
+                      {document.trust === 'interactive' ? <Zap size={13} /> : <ShieldCheck size={13} />}
+                      {document.trust === 'interactive' ? '交互模式' : '安全模式'}
+                    </span>
+                    <span className="badge neutral">{document.adapter}</span>
+                    <span className="badge neutral">{document.course}</span>
+                  </div>
+                  <div className="document-date">
+                    <Clock3 size={14} />
+                    {document.lastReadAt ? formatDate(document.lastReadAt) : '未阅读'}
+                  </div>
+                  <div className="document-actions">
+                    <button
+                      type="button"
+                      className={`icon-button ${document.favorite ? 'active' : ''}`}
+                      aria-label={`收藏 ${document.title}`}
+                      aria-pressed={document.favorite}
+                      title={document.favorite ? '取消收藏' : '收藏'}
+                      onClick={() => onToggleFlag(document, 'favorite')}
+                    >
+                      <Star size={17} fill={document.favorite ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`icon-button ${document.review ? 'active' : ''}`}
+                      aria-label={`待复习 ${document.title}`}
+                      aria-pressed={document.review}
+                      title={document.review ? '取消待复习' : '标记待复习'}
+                      onClick={() => onToggleFlag(document, 'review')}
+                    >
+                      <RotateCcw size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`管理 ${document.title}`}
+                      title="管理资料"
+                      onClick={() => openManager(document)}
+                    >
+                      <Pencil size={17} />
+                    </button>
+                    <button type="button" className="secondary-button open-button" onClick={() => onOpen(document)}>
+                      打开
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {managing && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="trust-dialog manage-dialog" role="dialog" aria-modal="true" aria-labelledby="manage-title">
+            <button
+              type="button"
+              className="icon-button dialog-close"
+              aria-label="关闭"
+              disabled={managingBusy}
+              onClick={() => setManagingId(null)}
+            >
+              <X size={19} />
+            </button>
+            <div className="dialog-icon"><Pencil size={24} /></div>
+            <h2 id="manage-title">管理资料</h2>
+            <p className="dialog-file-name">{managing.fileName}</p>
+            {error && <div className="notice error" role="alert">{error}</div>}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveMetadata();
+              }}
+            >
+              <label className="form-field">
+                <span>资料标题</span>
+                <input
+                  aria-label="资料标题"
+                  value={editTitle}
+                  maxLength={160}
+                  onChange={(event) => setEditTitle(event.target.value)}
+                />
+              </label>
+              <label className="form-field">
+                <span>所属课程</span>
+                <input
+                  aria-label="所属课程"
+                  value={editCourse}
+                  maxLength={80}
+                  list="course-options"
+                  onChange={(event) => setEditCourse(event.target.value)}
+                />
+                <datalist id="course-options">
+                  {courses.map((item) => <option key={item} value={item} />)}
+                </datalist>
+              </label>
+              <div className="manage-actions">
+                <button
+                  type="button"
+                  className="danger-button"
+                  disabled={managingBusy}
+                  onClick={() => void removeManagingDocument()}
+                >
+                  <Trash2 size={16} />
+                  删除资料
+                </button>
+                <button type="submit" className="primary-button" disabled={managingBusy || !editTitle.trim() || !editCourse.trim()}>
+                  保存
+                </button>
+              </div>
+            </form>
+            <section className="revision-manager" aria-labelledby="revision-title">
+              <div className="revision-heading">
+                <div><History size={17} /><h3 id="revision-title">版本管理</h3></div>
+                <button
+                  type="button"
+                  className="secondary-button compact-button"
+                  disabled={managingBusy}
+                  onClick={() => onRequestRevisionFile
+                    ? onRequestRevisionFile(managing.id)
+                    : revisionInputRef.current?.click()}
+                >
+                  <Upload size={15} />
+                  导入新版本
+                </button>
+                <input
+                  ref={revisionInputRef}
+                  type="file"
+                  accept=".html,.htm,text/html"
+                  hidden
+                  data-testid="revision-file-input"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) onImportRevisionFile(managing.id, file);
+                    event.target.value = '';
+                  }}
+                />
+              </div>
+              <p className="revision-help">
+                新版本使用独立的笔迹、笔记页、学习状态和阅读进度；旧版本数据会保留，可随时切换回来。
+              </p>
+              {revisionsLoading ? (
+                <div className="revision-loading" role="status"><LoaderCircle size={16} className="spin" />正在读取版本…</div>
+              ) : (
+                <div className="revision-list">
+                  {revisions.map((revision) => {
+                    const current = revision.id === managing.currentRevisionId;
+                    const label = revision.sourceFileName || revision.id;
+                    return (
+                      <div key={revision.id} className={`revision-row ${current ? 'current' : ''}`} data-testid={`revision-${revision.id}`}>
+                        <div className="revision-info">
+                          <strong>{label}{current && <span className="badge neutral">当前</span>}</strong>
+                          <span>
+                            {formatDate(revision.createdAt)} · {revision.hash.slice(0, 12)} · {revision.strokeCount} 笔 · {revision.notePageCount} 页
+                            {revision.hasProgress ? ' · 有进度' : ''}
+                          </span>
+                        </div>
+                        <div className="revision-actions">
+                          <button
+                            type="button"
+                            className="secondary-button compact-button"
+                            aria-label={`切换版本 ${label}`}
+                            disabled={managingBusy || current}
+                            onClick={() => void switchRevision(revision)}
+                          >
+                            <ArrowLeftRight size={15} />
+                            切换
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`删除版本 ${label}`}
+                            title="删除版本"
+                            disabled={managingBusy || current}
+                            onClick={() => void removeRevision(revision)}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

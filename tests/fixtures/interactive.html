@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Canvas 与 SVG 交互测试</title>
+    <style>
+      body { margin: 0; padding: 32px; font: 16px/1.6 system-ui, sans-serif; color: #1f2933; }
+      main { max-width: 720px; margin: 0 auto; }
+      .demo { display: flex; gap: 24px; align-items: center; margin: 24px 0; }
+      canvas, svg { border: 1px solid #cbd5e1; background: #fff; }
+      button { min-height: 40px; padding: 0 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Canvas 与 SVG 交互测试</h1>
+      <section class="demo" data-demo="canvas-fixture">
+        <canvas id="fixture-canvas" width="160" height="160"></canvas>
+        <div>
+          <button id="change-canvas" type="button">改变 Canvas</button>
+          <output id="canvas-count">0</output>
+        </div>
+      </section>
+      <section class="demo" data-demo="svg-fixture">
+        <svg id="fixture-svg" width="160" height="160" viewBox="0 0 160 160">
+          <circle id="fixture-dot" cx="40" cy="80" r="24" fill="#1a4d8f"></circle>
+        </svg>
+        <button id="move-svg" type="button">移动 SVG</button>
+      </section>
+    </main>
+    <script>
+      window.__fixtureClicks = 0;
+      const canvas = document.getElementById('fixture-canvas');
+      const context = canvas.getContext('2d');
+      function drawCanvas(color) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = '#fff';
+        context.fillRect(48, 48, 64, 64);
+      }
+      drawCanvas('#1a4d8f');
+      document.getElementById('change-canvas').addEventListener('click', function () {
+        window.__fixtureClicks += 1;
+        document.getElementById('canvas-count').textContent = String(window.__fixtureClicks);
+        drawCanvas('#b03a2e');
+      });
+      document.getElementById('move-svg').addEventListener('click', function () {
+        document.getElementById('fixture-dot').setAttribute('cx', '120');
+      });
+    </script>
+  </body>
+</html>

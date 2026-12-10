@@ -1,0 +1,117 @@
+# StudyHTML Handoff
+
+Last updated: 2026-12-10
+
+## 1. Current Task And State
+
+Milestone B.1 is complete at `b81b0bbac92b64dcc1a54612388470a68783f795` with build identity `b81b0bb-3881febd0501`. ChatGPT's independent re-review returned a conditional pass and authorized milestone C.
+
+Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator installation, covering-update test, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, with occasional slight initial-loading and body-handwriting lag accepted as a limitation.
+
+The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`, application ID `com.studyhtml.app`, version name `0.6.0-alpha`, and version code `1`. The project is now in daily use and maintenance with development frozen. This documentation archive is a separate later commit and does not change the accepted APK or its evidence. The alpha label remains; public stable-release approval is not claimed.
+
+## 2. Branch And Git State
+
+- Branch: `main`.
+- v0.5.2 baseline: `cdba316`; milestone A: `e311144`; milestone B implementation: `3269e37`; milestone B final: `363c679`.
+- B.1 implementation: `ed5b8a4`; final commit: `b81b0bb`; clean build ID: `b81b0bb-3881febd0501`.
+- Milestone C starts from B.1 final HEAD and remains on the current branch. C.4 lifecycle implementation is `a354728`; the final transfer-idle lifecycle fix is `49f0c98`. C.5 build/review tooling is committed through `bfc27b4`.
+- Lifecycle/SAF hardening source commit: `10c32f593313c2b63f60e4104950943d057573ae`; final artifact source HEAD and APK hash are recorded in the ignored sidecar.
+- Accepted APK source commit: `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`; accepted build identity: `d2b6a99-43da4d445027`. The documentation archive commit is intentionally distinct.
+- Whole-branch review fixes cover native transfer lifecycle guarding, picker startup failure cleanup, incremental SHA-256, bounded UTF-8 export, Android backup Blob removal, and id-less security-error filtering.
+- The final delivery report must confirm the observed worktree status. No push, merge, PR, deployment, destructive reset, or baseline deletion is authorized.
+
+## 3. Main Changes
+
+- This archive changes documentation only and creates a commit distinct from accepted APK source `d2b6a99`; it does not modify runtime source or delivered artifacts.
+- `android/`: Kotlin WebView shell, exact-origin `WebViewAssetLoader`, AndroidX WebKit safe messages, restricted SAF transfer, lifecycle acknowledgement, native policy/protocol tests, Manifest, and Gradle configuration.
+- `src/platform/`: Web/Android detection, narrow file adapter, bounded bridge client, and protocol/security tests. Web retains file input/Blob behavior; Android uses SAF and never registers the Web Service Worker.
+- `src/core/final-save.ts`, App, ReaderPage, NoteCanvas, and Android lifecycle: shared `idle`, `preparing`, `freezing`, `draining`, `saved`, and `failed` phases across ordinary writes, imports, restore, note-page initialization, and lifecycle saves.
+- Android pause/stop is non-blocking. Lifecycle ACK waits for active transfers to settle and final save to complete, including failure paths. Failed saves unlock and show an error. `onDestroy()` defers WebView destruction until save settlement or the documented five-second safety timeout. See `10c32f5`.
+- SAF export checks the destination before opening it for writing and refuses a non-empty file rather than truncating existing data.
+- All Android picker, import/export, parsing, and diagnostics paths share one transfer guard. Import digests are computed while chunks arrive; export encoding and digests are incremental; Android backup does not allocate a duplicate Blob.
+- `scripts/build-android.ps1` and `scripts/verify-apk.ps1`: repeatable signed release build, source identity checks, package/version/permission/certificate/zipalign/asset verification, and ignored artifact metadata.
+- Review packaging now includes Android source/configuration/native tests while excluding SDKs, caches, build output, local properties, private data, and signing material.
+- B.1 final-save, iframe navigation fallback, and review-package completeness checks remain intact.
+- Status, roadmap, architecture, ADR, known issues, test report, Android build/acceptance docs, README, changelog, and this handoff record the final-candidate evidence, conditional independent review, conditional MatePad acceptance, and development freeze.
+
+## 4. Decisions And Safety Boundaries
+
+- Keep the shared Web core, Dexie v4/nine tables, current SVG engine, CSP, and `sandbox="allow-scripts"` without `allow-same-origin`.
+- User HTML must not receive an Android/native bridge. Android safe messages are restricted to the exact trusted main-frame URL.
+- Selected route: Kotlin WebView + AndroidX WebKit + WebViewAssetLoader + SAF; Capacitor is not selected.
+- Fixed package `com.studyhtml.app`, version name `0.6.0-alpha`, final version code `1`, and local URL `https://appassets.androidplatform.net/assets/www/index.html`.
+- Signing certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`; private keys and passwords stay in ignored local files.
+- APK and PWA remain separate installations and separate IndexedDB stores. Existing `studyhtml-backup` version 1 JSON is the migration path.
+- A runtime session/nonce is not a separate isolation boundary among scripts already executing inside one imported iframe.
+- Old Chrome 81 lag/blank area is historical; the user reports the symptoms disappeared after updating Chrome.
+- The old milestone-B ZIP passed hashes for included files but omitted two tracked database source files. B.1 corrected the package; use the milestone-C ZIP for the current review.
+
+## 5. Actual Verification
+
+- Windows/PowerShell, Node.js 24.21.0, Vitest/jsdom/fake-indexeddb, Playwright desktop and tablet-touch Chromium.
+- Verification on the review-fix source: `npm.cmd run typecheck` passed; `npm.cmd run test` 245/245 in 28 files; `npm.cmd run test:review` 10/10; `npm.cmd run test:e2e -- --reporter=line` 137 passed with 1 intentional skip; Kotlin native tests 25/25 after `--rerun-tasks`; `npm.cmd run build` passed with the existing large-chunk warning; `git diff --check` passed.
+- Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
+- ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
+- Milestone D physical acceptance on 2026-12-10 used Huawei MatePad, HarmonyOS 4.2.0, and Huawei Stylus. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. Verified flows include first offline launch, medical import, seven interactions, formulas, sidebar layout, independent notes, rotation, stroke persistence, force-stop recovery, JSON import/export, and PWA-backup migration.
+- The accepted limitation is occasional slight lag during initial loading and body handwriting. ChatGPT reviewed the user-provided diagnostic JSON; the MatePad WebView was `com.huawei.webview` `114.0.5.302` with Chromium UA `114.0.5735.196`. See `docs/android-acceptance.md` for the archived measurements and sampling limits.
+- The signed `versionCode=1` candidate from `5ce09be` passed signature, zipalign, package/version, non-debuggable, permission, and asset verification.
+- Clean MuMu uninstall/reinstall on `127.0.0.1:16448` used Android 12/API 32 and WebView `110.0.5481.154.1`. With airplane mode set to `1` and the active default network set to `none`, the candidate launched offline into the library.
+- The `5ce09be` candidate was cleanly uninstalled and reinstalled on MuMu, then restored the synthetic v1 backup: 16 records, 0 conflicts, and 1 local document. Reopening the document showed the persisted five-point stylus body stroke. Earlier emulator evidence separately recorded creating a five-point stroke and preserving it through library return, reopen, force-stop, cold launch, and reopen; that earlier flow is not presented as a new `5ce09be` observation.
+- A rebuilt debug APK from the `10c32f5` hardening source repeated the offline restore with 17 records and 0 conflicts. Pause and stop each sent `CANCEL_UPDATE_PREPARATION`; Home reached `STOPPED` in 543 ms; a new stylus stroke was accepted and saved after resume; force-stop/cold-launch preserved both strokes; and `scrollY=200` was restored exactly.
+- Earlier covering-update evidence: the pre-update SAF v1 backup contained 1 document, 1 revision, 5 anchors, 2 strokes, 6 note pages, 1 progress record, and 1 settings record. A same-source, same-key `versionCode=2` update installed with `adb install -r`; the post-update backup had identical counts, and document/revision/stroke/progress identities plus anchor ID, `scrollY`, and `ratio` were unchanged.
+- Earlier diagnostic medical evidence on MuMu Android 12/API 32, WebView `110.0.5481.154.1`: seven medical interactions exercised; MathJax 449 containers and 0 errors; one 33-point stylus body stroke survived return/reopen; SAF backup contained the medical document, revision, anchors, stroke, 59 note pages, progress, and settings.
+- The private textbook and its identifying hash remain only in the original development repository.
+- Emulator QA used version codes `1` through `5`; delivered code remains `1`.
+- The `991bf0c` review ZIP verified after extraction with 208 files and 207 SHA-256 entries, build identity `991bf0c-43da4d445027`; the accepted package was subsequently generated from `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`.
+
+## 6. Open Items And User Acceptance
+
+- ChatGPT B.1 independent re-review is complete with a conditional pass allowing C.
+- The Web/PWA candidate remains unreleased and has not received separate PWA physical acceptance. The milestone-D result applies to the Android APK.
+- ChatGPT's independent milestone-C source/APK security review is complete with a conditional pass.
+- Milestone D personal daily-trial acceptance is complete with one accepted experience limitation.
+- Occasional loading/body-handwriting lag remains accepted but unresolved.
+- Native subframe illegal-navigation handling is overly broad, and native file reads/writes may block the UI thread.
+- Lifecycle save-failure confirmation and the five-second destruction fallback retain loss risk.
+- Picker/parse-specific coverage and extreme large-file behavior remain unverified.
+- MatePad covering installation and long-term daily use remain unverified.
+- The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
+- PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
+
+## 7. Read First In A New Session
+
+`AGENTS.md`, `docs/project-status.md`, this file, `docs/roadmap.md`, `docs/architecture.md`, `docs/known-issues.md`, `docs/test-report.md`, `docs/android-acceptance.md`, and relevant ADRs in `docs/decisions/`. Then inspect actual source and Git state.
+
+## 8. Next Milestone Boundary
+
+No further task is authorized. Development is frozen until the user reports an actual usage problem and explicitly authorizes scoped maintenance. Do not automatically start a new milestone or repeat completed review, build, or acceptance work.
+
+## 9. Do Not Repeat
+
+- Do not use old Chrome 81 reports as evidence of a current-browser performance regression.
+- Do not restart broad SVG, Canvas/WebGL, MathJax, or database rewrites without new evidence.
+- Do not claim the old 149-file hash check proved complete source packaging.
+- Do not add `allow-same-origin`, resend iframe credentials after navigation, or expose high-privilege APIs to imported HTML.
+
+## 10. User Confirmations Needed
+
+- None for the completed archive. Future maintenance requires a new explicit user request.
+
+## 11. Review Artifacts
+
+The existing review ZIP was generated and extract-verified from the accepted HEAD with:
+
+```powershell
+npm.cmd run review:package -- --base b81b0bb --cumulative-base e311144 --name milestone-c
+```
+
+Expected ZIP: `review-artifacts/StudyHTML-0.6.0-alpha-milestone-c-review.zip`. The package includes Android source/build configuration/security tests, `milestone.diff`, `cumulative.diff`, manifest, checksums, complete tracked source/tests, and `dist`; the APK is delivered separately. The exact final APK SHA-256 and final source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar.
+
+Do not regenerate the review ZIP or rebuild the APK during documentation archival or freeze work.
+
+## 12. Suggested Next Session Prompt
+
+```text
+请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），已验收源码提交为 d2b6a9935b4a6c63b7d54e99801c37c6a69c5635，构建标识为 d2b6a99-43da4d445027。项目已进入日常使用与维护阶段，开发冻结。不要自动开启新里程碑，不要修改 APK、签名、sidecar 或审查包，不要重复全量测试、构建、安装或审查。仅在用户报告实际使用问题并明确授权后，开展对应专项维护；所有沟通和交付报告使用中文。
+```
