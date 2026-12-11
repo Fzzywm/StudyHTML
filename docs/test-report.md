@@ -1,5 +1,16 @@
 # StudyHTML Test Report
 
+## Maintenance 0.6.1 Confirmation Dialog Fix (2026-12-11)
+
+- Scope: replace suppressed JavaScript confirmations for document deletion, non-current revision deletion, body annotation clearing, and independent-note page clearing; add Android back handling; preserve transactions, cascade behavior, current-version protection, and undo.
+- Final sequential automated verification: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip across desktop Chromium and tablet portrait; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
+- Focused development tests observed the new Android back coordinator failing before implementation, then passing. Library/reader unit tests cover confirmation, cancellation, duplicate submission, target revalidation, current-version protection, failure retry, active-input cancellation, pending persistence, and undo.
+- Playwright tests now operate the actual React dialog instead of `dialog.accept`. They cover document/revision deletion, cancellation, retry, isolation, reload persistence, body/note clearing, cancellation, and undo.
+- E2E stabilization rework: the new tablet note test initially sampled the drawer before its animation completed and then attempted to close a desktop sidebar through a drawer-only button. The helper now waits for animation and selects the real close path; four focused desktop/tablet repeats passed before the final full run.
+- An earlier Gradle/Vitest parallel run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No production change was made for that timing fluctuation.
+- The private medical sample was supplied through `STUDYHTML_TEST_TEXTBOOK`; it was not copied into Git or the review package. No test result from another commit or build is substituted for this candidate.
+- Signed APK metadata, certificate comparison, Android emulator delete/back/retry/update/restart evidence, review-package extraction results, and remaining MatePad items are recorded in `docs/android-acceptance.md` and the final delivery report after those gates complete.
+
 ## Final Archive And Milestone D Acceptance (2026-12-10)
 
 - Accepted APK source commit: `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`.

@@ -51,9 +51,9 @@ test('diagnostics captures medical import, runtime geometry, and sanitized timin
   const report = await exportDiagnostics(page);
   const eventNames = report.events.map((event) => event.name);
 
-  expect(report.environment.appVersion).toBe('0.6.0-alpha');
+  expect(report.environment.appVersion).toBe('0.6.1-alpha');
   expect(report.environment.buildId).not.toBe('dev');
-  expect(report.runtimeVersion).toContain('0.6.0-alpha-runtime');
+  expect(report.runtimeVersion).toContain('0.6.1-alpha-runtime');
   expect(eventNames).toEqual(expect.arrayContaining([
     'file-selected',
     'analysis-complete',

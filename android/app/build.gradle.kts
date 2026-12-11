@@ -18,8 +18,8 @@ android {
         applicationId = "com.studyhtml.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 1
-        versionName = "0.6.0-alpha"
+        versionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 2
+        versionName = "0.6.1-alpha"
         vectorDrawables.useSupportLibrary = true
     }
 

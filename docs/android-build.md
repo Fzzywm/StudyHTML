@@ -1,6 +1,6 @@
 # StudyHTML Android Build
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Status
 
@@ -10,15 +10,16 @@ No push, merge, remote PR, Netlify deployment, or Web/PWA release is part of thi
 
 Final-candidate state: implementation, automated verification, signed `versionCode=1` candidate build, clean-emulator installation, covering-update evidence, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. The hardening source commit is `10c32f593313c2b63f60e4104950943d057573ae`. The accepted APK source is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`; the clean-install/offline smoke check and sidecar metadata are complete. Final signed QA on `991bf0c` restored 17 records with 0 conflicts, exported 2 strokes with stable IDs, reached `STOPPED` in 434 ms after Home, and preserved the visible stroke through force-stop/cold launch.
 
-The project is now in daily use and maintenance with development frozen. Do not rebuild, re-sign, reinstall, or regenerate the review package for documentation archival. Future changes require an actual usage problem and explicit user authorization.
+The project is in daily use and maintenance. The user explicitly authorized the scoped `0.6.1-alpha` confirmation-dialog fix on 2026-12-11. This candidate uses version code `2`, preserves the accepted `0.6.0-alpha` code `1` APK, and must not be pushed, merged, publicly released, or used to start another milestone.
 
 ## Fixed Identity
 
 | Item | Value |
 | --- | --- |
 | Application ID | `com.studyhtml.app` |
-| Version name | `0.6.0-alpha` |
-| Final version code | `1` |
+| Version name | `0.6.1-alpha` maintenance candidate |
+| Final version code | `2` |
+| Accepted previous version | `0.6.0-alpha`, version code `1` |
 | Accepted source commit | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
 | Accepted build identity | `d2b6a99-43da4d445027` |
 | Local origin | `https://appassets.androidplatform.net/assets/www/index.html` |
@@ -30,7 +31,7 @@ The project is now in daily use and maintenance with development frozen. Do not 
 
 The certificate fingerprint is public build metadata. The private key and passwords are not.
 
-The exact delivered APK SHA-256 and final source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar. Do not copy them into tracked documentation, source comments, the review manifest, or any input to the build identity.
+The exact `0.6.1-alpha` APK SHA-256 and source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.1-alpha.json` sidecar. The accepted `0.6.0-alpha` sidecar and APK remain unchanged. Do not copy private signing data or APK hashes into tracked documentation, source comments, the review manifest, or any input to the build identity.
 
 ## Toolchain
 
@@ -73,7 +74,7 @@ npm.cmd run test
 npm.cmd run build
 npm.cmd run test:e2e -- --reporter=line
 npm.cmd run test:review
-.\scripts\build-android.ps1 -VersionCode 1
+.\scripts\build-android.ps1 -VersionCode 2
 ```
 
 The build script:
@@ -83,11 +84,11 @@ The build script:
 3. Builds Android Web assets with relative URLs.
 4. Verifies that the embedded build identity matches the source HEAD and fingerprint.
 5. Runs a clean Gradle `assembleRelease` with the requested version code.
-6. Copies the signed APK to `artifacts/android/StudyHTML-0.6.0-alpha.apk`.
+6. Copies the signed APK to `artifacts/android/StudyHTML-0.6.1-alpha.apk`.
 7. Verifies package/version metadata, non-debuggable status, permissions, certificate, zipalign, required assets, and index-referenced assets.
-8. Writes `artifacts/android/StudyHTML-0.6.0-alpha.json` with the APK SHA-256, package, version code, certificate fingerprint, permissions, asset count, source HEAD, and build identity.
+8. Writes `artifacts/android/StudyHTML-0.6.1-alpha.json` with the APK SHA-256, package, version code, certificate fingerprint, permissions, asset count, source HEAD, and build identity.
 
-For a later signed candidate, increase `-VersionCode`; never reuse or decrease a delivered version code. Emulator QA used version codes `1` through `5`; delivered code remains `1`.
+For a later signed candidate, increase `-VersionCode`; never reuse or decrease a delivered version code. Earlier emulator QA used version codes `1` through `5`, including an undelivered code `2`; the user's installed accepted APK is code `1`, so `0.6.1-alpha` code `2` is the first delivered use of that code.
 
 The accepted build was run from committed source `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`. A dirty worktree is rejected so the embedded HEAD and source fingerprint identify the actual APK. Do not rerun the build during the current freeze.
 
@@ -95,7 +96,7 @@ To verify an existing APK without rebuilding:
 
 ```powershell
 .\scripts\verify-apk.ps1 `
-  -ApkPath .\artifacts\android\StudyHTML-0.6.0-alpha.apk `
+  -ApkPath .\artifacts\android\StudyHTML-0.6.1-alpha.apk `
   -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
 ```
 
@@ -118,7 +119,7 @@ The Android shell fails closed if AndroidX WebKit safe messages are unavailable.
 Install on a device or emulator:
 
 ```powershell
-adb install -r .\artifacts\android\StudyHTML-0.6.0-alpha.apk
+adb install -r .\artifacts\android\StudyHTML-0.6.1-alpha.apk
 ```
 
 For future updates, keep the same application ID and signing key, increase `versionCode`, export a JSON backup first, and install with `-r`. Do not uninstall the old APP unless the user explicitly intends to erase its local data.
@@ -138,7 +139,7 @@ npm.cmd run review:verify -- review-artifacts\extracted\milestone-c
 
 The review ZIP includes Android source, Manifest, Gradle configuration, wrapper, dependency versions, platform adapter, native security tests, shared Web source, docs, tests, `dist/`, stage diff, cumulative diff, inventory, and hashes. It excludes SDKs, caches, native build output, local properties, private data, and signing material. The APK is delivered separately and is not duplicated inside the review ZIP. The generated Web `dist/` assets are included and checksummed; `SHA256SUMS.txt` intentionally does not list itself.
 
-The milestone-C review ZIP was generated from the accepted HEAD and extract-verified so the package and APK identify the same delivered source. Exact final hashes remain in the ignored artifact sidecar. Do not regenerate it during the current freeze.
+The milestone-C review ZIP remains historical evidence for `0.6.0-alpha`. The `0.6.1-alpha` minimal package uses `--base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1` and must be extract-verified against the same source/build identity as the new APK.
 
 ## Troubleshooting
 

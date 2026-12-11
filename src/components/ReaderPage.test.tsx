@@ -1,5 +1,5 @@
 import { createRef, Profiler, type Ref } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnnotationSurface, DocumentRevision, NotePage, ReadingProgress, ReaderSettings, Stroke, StudyDocument } from '../core/types';
 import { DiagnosticsRecorder } from '../diagnostics/recorder';
@@ -7,6 +7,7 @@ import { ReaderPage, type ReaderPageHandle } from './ReaderPage';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -30,6 +31,7 @@ function renderReader(
     onRender?: () => void;
     initialStrokes?: Stroke[];
     initialNotePages?: NotePage[];
+    initialNotePageId?: string;
     settings?: Partial<ReaderSettings>;
     diagnostics?: DiagnosticsRecorder;
     diagnosticsRecording?: boolean;
@@ -105,6 +107,7 @@ function renderReader(
       revision={revision}
       initialStrokes={callbacks.initialStrokes || []}
       initialNotePages={notePages}
+      initialNotePageId={callbacks.initialNotePageId}
       settings={settings}
       error={error}
       onSettingsChange={() => undefined}
@@ -372,6 +375,338 @@ describe('ReaderPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开真机诊断' }));
     expect(openDiagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms body annotation clearing and cancels through UI or Android back', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const runtimePort = installRuntimePort();
+    renderReader(null);
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', {
+      title: 'Reader fixture',
+      outline: [],
+      demos: [],
+      mathCount: 0,
+      canvasCount: 0,
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    let confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
+    expect(confirmation).toHaveTextContent('Reader fixture');
+    expect(confirmation).toHaveTextContent('正文表面');
+    expect(confirmation).toHaveTextContent('撤销');
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }));
+    expect(runtimePort.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEAR' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    const backEvent = new CustomEvent('studyhtml:back', { cancelable: true });
+    act(() => window.dispatchEvent(backEvent));
+    expect(backEvent.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog', { name: '清空正文批注' })).not.toBeInTheDocument();
+    expect(runtimePort.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEAR' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    await waitFor(() => {
+      expect(runtimePort.postMessage).toHaveBeenCalledWith({ v: 1, sessionId, type: 'CLEAR', payload: { persisted: true } });
+      expect(screen.queryByRole('dialog', { name: '清空正文批注' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('confirms note-page clearing and preserves the existing undo path', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const now = new Date().toISOString();
+    const stroke: Stroke = {
+      id: 'note-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'note',
+      notePageId: 'doc:main',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'note-fixed-canvas-v1',
+      points: [{ x: 100, y: 100, pressure: 0.5 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const remove = vi.fn().mockResolvedValue(undefined);
+    installRuntimePort();
+    renderReader(null, {
+      initialStrokes: [stroke],
+      onStrokesDelete: remove,
+      settings: { mode: 'write' },
+    });
+    fireEvent.click(screen.getByTestId('surface-note'));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+
+    let confirmation = screen.getByRole('dialog', { name: '清空笔记批注' });
+    expect(confirmation).toHaveTextContent('通用笔记');
+    expect(confirmation).toHaveTextContent('撤销');
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }));
+    expect(remove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    confirmation = screen.getByRole('dialog', { name: '清空笔记批注' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    await waitFor(() => {
+      expect(remove).toHaveBeenCalledWith(['note-stroke'], 'doc', 'rev', 'note', 'doc:main');
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: '撤销' })).toBeEnabled());
+  });
+
+  it('keeps note clearing busy until persistence settles and ignores duplicate confirmation', async () => {
+    const now = new Date().toISOString();
+    const stroke: Stroke = {
+      id: 'note-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'note',
+      notePageId: 'doc:main',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'note-fixed-canvas-v1',
+      points: [{ x: 100, y: 100, pressure: 0.5 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    let resolveDelete!: () => void;
+    const deletion = new Promise<void>((resolve) => { resolveDelete = resolve; });
+    const remove = vi.fn(() => deletion);
+    installRuntimePort();
+    renderReader(null, {
+      initialStrokes: [stroke],
+      onStrokesDelete: remove,
+      settings: { mode: 'write' },
+    });
+    fireEvent.click(screen.getByTestId('surface-note'));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    const confirmation = screen.getByRole('dialog', { name: '清空笔记批注' });
+    const confirmButton = within(confirmation).getByRole('button', { name: '确认清空' });
+    fireEvent.click(confirmButton);
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(confirmButton).toBeDisabled();
+    expect(confirmation).toHaveTextContent('正在清空');
+    expect(within(confirmation).getByRole('button', { name: '取消' })).toBeDisabled();
+    const backEvent = new CustomEvent('studyhtml:back', { cancelable: true });
+    act(() => window.dispatchEvent(backEvent));
+    expect(backEvent.defaultPrevented).toBe(true);
+    expect(confirmation).toBeInTheDocument();
+
+    resolveDelete();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '清空笔记批注' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('cancels an active note draft when clearing so a later pointer-up cannot recreate it', async () => {
+    const now = new Date().toISOString();
+    const stroke: Stroke = {
+      id: 'saved-note-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'note',
+      notePageId: 'doc:main',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'note-fixed-canvas-v1',
+      points: [{ x: 100, y: 100, pressure: 0.5 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const commit = vi.fn().mockResolvedValue(undefined);
+    const remove = vi.fn().mockResolvedValue(undefined);
+    installRuntimePort();
+    renderReader(null, {
+      initialStrokes: [stroke],
+      onStrokesCommit: commit,
+      onStrokesDelete: remove,
+      settings: { mode: 'write' },
+    });
+    fireEvent.click(screen.getByTestId('surface-note'));
+    const svg = document.querySelector('.note-canvas') as SVGSVGElement;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 490,
+      height: 700,
+      right: 490,
+      bottom: 700,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent(svg, notePointerEvent('pointerdown'));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '清空笔记批注' })).getByRole('button', { name: '确认清空' }));
+    fireEvent(svg, notePointerEvent('pointerup'));
+
+    await waitFor(() => {
+      expect(remove).toHaveBeenCalledWith(['saved-note-stroke'], 'doc', 'rev', 'note', 'doc:main');
+    });
+    expect(commit).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('.note-canvas [data-stroke-id]')).toHaveLength(0);
+  });
+
+  it('shows body clearing failures without clearing runtime history and allows retry', async () => {
+    const now = new Date().toISOString();
+    const stroke: Stroke = {
+      id: 'body-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'body',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'body-anchor-relative-v2',
+      points: [{ x: 0.2, y: 10, pressure: 0.5, anchor: 'h1', anchorX: 0.2, anchorOffsetY: 0.1 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const remove = vi.fn()
+      .mockRejectedValueOnce(new Error('正文清空事务失败，请重试。'))
+      .mockResolvedValueOnce(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, { initialStrokes: [stroke], onStrokesDelete: remove });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', {
+      title: 'Reader fixture',
+      outline: [],
+      demos: [],
+      mathCount: 0,
+      canvasCount: 0,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    let confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent('清空正文批注失败，请重试。');
+    expect(runtimePort.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEAR' }));
+    await waitFor(() => expect(within(confirmation).getByRole('button', { name: '确认清空' })).toBeEnabled());
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(runtimePort.postMessage).toHaveBeenCalledWith({
+      v: 1,
+      sessionId,
+      type: 'CLEAR',
+      payload: { persisted: true },
+    }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '清空正文批注' })).not.toBeInTheDocument();
+    });
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(runtimePort.postMessage).toHaveBeenCalledWith({
+      v: 1,
+      sessionId,
+      type: 'CLEAR',
+      payload: { persisted: true },
+    });
+  });
+
+  it('revalidates the note page before clearing a confirmed snapshot', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const now = new Date().toISOString();
+    const pages: NotePage[] = [
+      {
+        id: 'doc:main',
+        documentId: 'doc',
+        revisionId: 'rev',
+        anchorId: null,
+        title: '通用笔记',
+        logicalWidth: 980,
+        logicalHeight: 1400,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'doc:note:two',
+        documentId: 'doc',
+        revisionId: 'rev',
+        anchorId: 'two',
+        title: '第二章',
+        logicalWidth: 980,
+        logicalHeight: 1400,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    const makeStroke = (id: string, notePageId: string): Stroke => ({
+      id,
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'note',
+      notePageId,
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'note-fixed-canvas-v1',
+      points: [{ x: 100, y: 100, pressure: 0.5 }],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const remove = vi.fn().mockResolvedValue(undefined);
+    installRuntimePort();
+    renderReader(null, {
+      initialNotePages: pages,
+      initialNotePageId: 'doc:main',
+      initialStrokes: [makeStroke('main-stroke', 'doc:main'), makeStroke('other-stroke', 'doc:note:two')],
+      onStrokesDelete: remove,
+      settings: { mode: 'write' },
+    });
+    fireEvent.click(screen.getByTestId('surface-note'));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    const confirmation = screen.getByRole('dialog', { name: '清空笔记批注' });
+    fireEvent.change(screen.getByTestId('note-page-select'), { target: { value: 'doc:note:two' } });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+
+    expect(within(confirmation).getByRole('alert')).toHaveTextContent('笔记页已切换');
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('shows note clearing failures in the reader and allows another clear attempt', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const now = new Date().toISOString();
+    const stroke: Stroke = {
+      id: 'note-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'note',
+      notePageId: 'doc:main',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'note-fixed-canvas-v1',
+      points: [{ x: 100, y: 100, pressure: 0.5 }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const remove = vi.fn().mockRejectedValue(new Error('清空事务失败，请重试。'));
+    installRuntimePort();
+    renderReader(null, {
+      initialStrokes: [stroke],
+      onStrokesDelete: remove,
+      settings: { mode: 'write' },
+    });
+    fireEvent.click(screen.getByTestId('surface-note'));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '清空笔记批注' })).getByRole('button', { name: '确认清空' }));
+
+    expect(await within(screen.getByRole('dialog', { name: '清空笔记批注' })).findByRole('alert'))
+      .toHaveTextContent('清空笔记批注失败，请重试。');
+    expect(screen.getByTestId('reader-status')).toHaveTextContent('保存失败');
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    expect(screen.getByRole('dialog', { name: '清空笔记批注' })).toBeInTheDocument();
   });
 
   it('keeps later in-flight body strokes when an earlier write fails', async () => {

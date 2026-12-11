@@ -24,6 +24,7 @@ export const REQUIRED_ANDROID_REVIEW_FILES = [
   'android/app/proguard-rules.pro',
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/java/com/studyhtml/app/BridgeConstants.kt',
+  'android/app/src/main/java/com/studyhtml/app/AndroidBackCoordinator.kt',
   'android/app/src/main/java/com/studyhtml/app/BridgePolicy.kt',
   'android/app/src/main/java/com/studyhtml/app/MainActivity.kt',
   'android/app/src/main/java/com/studyhtml/app/NativeBridge.kt',
@@ -33,6 +34,7 @@ export const REQUIRED_ANDROID_REVIEW_FILES = [
   'android/app/src/main/res/xml/data_extraction_rules.xml',
   'android/app/src/main/res/xml/network_security_config.xml',
   'android/app/src/test/java/com/studyhtml/app/BridgePolicyTest.kt',
+  'android/app/src/test/java/com/studyhtml/app/AndroidBackCoordinatorTest.kt',
 ];
 
 export function shouldExcludeReviewFile(relativePath) {

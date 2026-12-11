@@ -1,6 +1,6 @@
 # StudyHTML Known Issues
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## KI-001: Old Chrome 81 Lag And Lower-Viewport Blank
 
@@ -221,8 +221,18 @@ Last updated: 2026-12-10
 
 - Priority: P2 acceptance gap.
 - Module: Delivered Android APK update and daily-use behavior.
-- Symptom: The delivered `versionCode=1` APK has not received physical MatePad covering-install or long-term-use validation.
-- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows, not a physical covering update or long-term soak.
+- Symptom: The accepted `versionCode=1` APK and the new `0.6.1-alpha` `versionCode=2` candidate have not received physical MatePad covering-install or long-term-use validation.
+- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows, not a physical covering update or long-term soak. The `0.6.1-alpha` emulator update is separate evidence and does not replace MatePad acceptance.
 - Current judgment: Do not mark these items passed. Any future update must preserve the package and signing identity and use a higher version code.
 - Status: Open and deferred under the development freeze.
 - Planned version: None assigned.
+
+## KI-022: Android WebView Suppressed JavaScript Confirmation Dialogs
+
+- Priority: P1 maintenance defect fixed in `0.6.1-alpha`.
+- Module: `LibraryPage`, `ReaderPage`, `ConfirmDialog`, Android back coordinator.
+- Symptom: Tapping delete or clear actions appeared to do nothing because Android WebView suppresses JavaScript `confirm` when no `WebChromeClient` is configured.
+- Evidence: Source inspection found three business `window.confirm` calls and no `WebChromeClient`; Android documentation states that `confirm` is suppressed and immediately returns false in that configuration.
+- Current judgment: Use a trusted React dialog with explicit target/scope, cancellation paths, busy locking, snapshot revalidation, visible errors, and retry. Do not auto-accept dialogs or enable popups for imported HTML.
+- Status: Implemented in the `0.6.1-alpha` maintenance candidate with focused unit/browser coverage. Independent ChatGPT review and MatePad covering-install acceptance remain pending.
+- Planned version: `0.6.1-alpha`, version code `2`.

@@ -24,6 +24,7 @@ export interface NoteCanvasHandle {
   undo: () => boolean;
   redo: () => boolean;
   clear: () => void;
+  cancelActiveInput: () => void;
   reconcile: (strokes: Stroke[], affectedIds: string[], rollback?: HistoryRollback) => void;
   prepareFinalSave: () => boolean;
   cancelFinalSavePreparation: () => void;
@@ -243,6 +244,31 @@ export const NoteCanvas = forwardRef<NoteCanvasHandle, NoteCanvasProps>(function
     draftFrameRef.current = null;
   }
 
+  function cancelActiveInput() {
+    const active = activeRef.current;
+    const eraser = activeEraseRef.current;
+    activeRef.current = null;
+    activeEraseRef.current = null;
+    if (active) {
+      try {
+        active.element.releasePointerCapture(active.pointerId);
+      } catch {
+        // Capture may already be gone.
+      }
+    }
+    if (eraser) {
+      try {
+        eraser.element.releasePointerCapture(eraser.pointerId);
+      } catch {
+        // Capture may already be gone.
+      }
+      setEraserCursor(null);
+    }
+    cancelDraftRender();
+    setDraft(null);
+    if (active || eraser) diagnostics?.endScope('handwriting');
+  }
+
   function eraseAt(event: PointerEvent) {
     const point = logicalPoint(event);
     const radius = settings.eraserSize / 2;
@@ -420,12 +446,14 @@ export const NoteCanvas = forwardRef<NoteCanvasHandle, NoteCanvasProps>(function
       return true;
     },
     clear() {
+      cancelActiveInput();
       const removed = historyRef.current!.clear();
       if (!removed.length) return;
       removed.forEach((stroke) => erasedIdsRef.current.add(stroke.id));
       void deleteBatch(removed.map((stroke) => stroke.id), currentRollback(null));
       setHistoryVersion((value) => value + 1);
     },
+    cancelActiveInput,
     reconcile(nextStrokes, affectedIds, rollback) {
       const scoped = nextStrokes.filter((stroke) =>
         stroke.documentId === documentId &&

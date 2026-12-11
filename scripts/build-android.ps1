@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1, [int]::MaxValue)]
-    [int]$VersionCode = 1,
+    [int]$VersionCode = 2,
     [switch]$SkipWebBuild,
     [switch]$CreateSigning
 )
@@ -155,9 +155,9 @@ $signingDirectory = Join-Path $repositoryRoot '.local-signing'
 $keystorePath = Join-Path $signingDirectory 'studyhtml-release.jks'
 $propertiesPath = Join-Path $signingDirectory 'signing.properties'
 $artifactDirectory = Join-Path $repositoryRoot 'artifacts\android'
-$apkName = 'StudyHTML-0.6.0-alpha.apk'
+$apkName = 'StudyHTML-0.6.1-alpha.apk'
 $artifactApk = Join-Path $artifactDirectory $apkName
-$metadataPath = Join-Path $artifactDirectory 'StudyHTML-0.6.0-alpha.json'
+$metadataPath = Join-Path $artifactDirectory 'StudyHTML-0.6.1-alpha.json'
 $verifyScript = Join-Path $PSScriptRoot 'verify-apk.ps1'
 
 $gitStatus = ConvertTo-TrimmedOutput -Output (& git -C $repositoryRoot status --porcelain)

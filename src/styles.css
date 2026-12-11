@@ -686,6 +686,30 @@ input:focus-visible {
   width: min(720px, 100%);
 }
 
+.confirm-dialog {
+  width: min(480px, 100%);
+}
+
+.confirm-icon {
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.confirm-description {
+  margin: 10px 0 18px;
+  color: var(--muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
 .revision-manager {
   margin-top: 24px;
   padding-top: 20px;

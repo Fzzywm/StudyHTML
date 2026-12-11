@@ -1,20 +1,20 @@
 # StudyHTML Native App Architecture
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Decision
 
 Milestone C uses a Kotlin Android shell around the existing React/TypeScript/Vite reader. The shell uses Android WebView, AndroidX WebKit safe messages, `WebViewAssetLoader`, and Storage Access Framework. Capacitor was evaluated but not selected because it adds a plugin runtime and bridge layer without removing the required security checks.
 
-The `0.6.0-alpha` implementation, automated verification, signed candidate build, clean-emulator installation, covering-update test, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. The hardening source commit is `10c32f593313c2b63f60e4104950943d057573ae`. ChatGPT's independent source/APK review returned a conditional pass, and milestone-D MatePad acceptance returned a conditional pass for personal daily trial on 2026-12-10. The accepted APK source is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`. The project is in daily use and maintenance with development frozen.
+The `0.6.0-alpha` implementation, automated verification, signed candidate build, clean-emulator installation, covering-update test, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. The hardening source commit is `10c32f593313c2b63f60e4104950943d057573ae`. ChatGPT's independent source/APK review returned a conditional pass, and milestone-D MatePad acceptance returned a conditional pass for personal daily trial on 2026-12-10. The accepted APK source is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`. The scoped `0.6.1-alpha` maintenance candidate keeps the same shell and trust boundaries while replacing suppressed JavaScript confirmations with trusted React dialogs.
 
 ## Fixed Identity
 
 | Item | Value |
 | --- | --- |
 | Application ID | `com.studyhtml.app` |
-| Version name | `0.6.0-alpha` |
-| Final version code | `1` |
+| Version name | `0.6.1-alpha` maintenance candidate; accepted `0.6.0-alpha` retained |
+| Final version code | `2`; user-installed accepted version remains `1` |
 | Accepted source commit | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
 | Accepted build identity | `d2b6a99-43da4d445027` |
 | Local URL | `https://appassets.androidplatform.net/assets/www/index.html` |
@@ -37,6 +37,8 @@ The Android WebView loads only the trusted application page from the fixed local
 5. Payload, chunk, file, token, and rate limits are satisfied.
 
 Child frames, opaque origins, unexpected navigations, malformed messages, unknown operations, and oversized messages are rejected. If AndroidX WebKit safe messaging is unavailable, the activity shows a fatal compatibility message and does not load the reader.
+
+Android back is handled by `OnBackPressedDispatcher` and `AndroidBackCoordinator`. The shell evaluates a cancelable `studyhtml:back` event only in the trusted top-level page. A visible React confirmation dialog prevents the event and consumes back; a busy dialog keeps the APP open; otherwise back finishes the Activity. Repeated back requests are ignored while evaluation is pending, and evaluation failure falls back to finishing. No `WebChromeClient` is installed, so imported or business JavaScript cannot enable native `alert`/`confirm` popups.
 
 ## Offline And Network Policy
 

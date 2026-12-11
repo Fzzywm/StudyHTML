@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewFeature
@@ -19,6 +20,7 @@ import java.io.ByteArrayInputStream
 class MainActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var nativeBridge: NativeBridge? = null
+    private var backCoordinator: AndroidBackCoordinator? = null
     private lateinit var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private lateinit var exportLauncher: androidx.activity.result.ActivityResultLauncher<String>
 
@@ -45,6 +47,20 @@ class MainActivity : ComponentActivity() {
             launchImport = { importLauncher.launch(it) },
             launchExport = { exportLauncher.launch(it) },
         ).also { it.install() }
+        backCoordinator = AndroidBackCoordinator(
+            evaluate = { callback ->
+                view.evaluateJavascript(
+                    "(function(){var event=new CustomEvent('studyhtml:back',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;})()",
+                ) { result -> callback(result == "true") }
+            },
+            finish = { this@MainActivity.finish() },
+        )
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val coordinator = backCoordinator
+                if (coordinator == null) finish() else coordinator.handleBackPressed()
+            }
+        })
         view.loadUrl(APP_URL)
     }
 
@@ -146,6 +162,7 @@ class MainActivity : ComponentActivity() {
     private fun showFatalMessage(message: String) {
         runCatching { nativeBridge?.close() }
         nativeBridge = null
+        backCoordinator = null
         webView?.destroy()
         webView = null
         val container = FrameLayout(this).apply {
@@ -164,6 +181,7 @@ class MainActivity : ComponentActivity() {
         val bridge = nativeBridge
         val view = webView
         nativeBridge = null
+        backCoordinator = null
         webView = null
         try {
             if (bridge != null && view != null) {

@@ -35,6 +35,41 @@ async function drawBodyStroke(page: Page) {
   await expect(frame.locator('.studyhtml-stroke-layer [data-stroke-id]')).toHaveCount(1);
 }
 
+async function setNotesOpen(page: Page, open: boolean) {
+  const toggle = page.getByTestId('toggle-notes');
+  const expanded = await toggle.getAttribute('aria-expanded') === 'true';
+  if (expanded !== open) {
+    if (open) await toggle.click();
+    else {
+      const closeDrawer = page.getByRole('button', { name: '关闭抽屉' });
+      if (await closeDrawer.count()) await closeDrawer.click();
+      else await toggle.click();
+    }
+  }
+  const notesPanel = page.getByTestId('notes-panel');
+  if (open) await expect(notesPanel).toBeVisible();
+  else await expect(notesPanel).toBeHidden();
+  await notesPanel.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
+}
+
+async function drawNoteStroke(page: Page) {
+  await page.getByTestId('surface-note').click();
+  await setNotesOpen(page, true);
+  const canvas = page.locator('.note-canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.36, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId('reader-status')).toHaveText('已保存');
+  await expect(canvas.locator('[data-stroke-id]')).toHaveCount(1);
+}
+
 async function downloadBackup(page: Page): Promise<string> {
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '备份 JSON' }).click();
@@ -121,8 +156,11 @@ test('JSON backup round-trips documents, strokes, notes, study states, progress,
   expect(backup.data.studyStates.length).toBeGreaterThanOrEqual(0);
 
   await page.getByRole('button', { name: '管理 静态隔离测试' }).click();
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: '删除资料' }).click();
+  const deleteConfirmation = page.getByRole('dialog', { name: '删除资料确认' });
+  await expect(deleteConfirmation).toBeVisible();
+  await deleteConfirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(deleteConfirmation).toBeHidden();
   await expect(page.getByText('资料库还是空的')).toBeVisible();
 
   await page.getByTestId('backup-file-input').setInputFiles({
@@ -221,8 +259,11 @@ test('revision import, switching, isolation, and confirmed deletion preserve old
 
   await page.getByRole('button', { name: '管理 Versioned Notes' }).click();
   manageDialog = page.getByRole('dialog', { name: '管理资料' });
-  page.once('dialog', (dialog) => dialog.accept());
   await manageDialog.getByRole('button', { name: '删除版本 v2.html' }).click();
+  const deleteRevisionConfirmation = page.getByRole('dialog', { name: '删除版本确认' });
+  await expect(deleteRevisionConfirmation).toBeVisible();
+  await deleteRevisionConfirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(deleteRevisionConfirmation).toBeHidden();
   await expect(manageDialog.locator('.revision-row').filter({ hasText: 'v2.html' })).toHaveCount(0);
   await manageDialog.getByRole('button', { name: '关闭' }).click();
 
@@ -230,4 +271,165 @@ test('revision import, switching, isolation, and confirmed deletion preserve old
   await expect(
     page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
   ).toHaveCount(1);
+});
+
+test('document deletion cancels safely, isolates other documents, and persists after reload', async ({ page }) => {
+  await importHtml(page, {
+    name: 'alpha.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<title>Alpha Delete Target</title><h1 id="alpha">Alpha</h1><p id="paragraph">Alpha body</p>'),
+  });
+  await drawBodyStroke(page);
+  await returnToLibrary(page);
+  await importHtml(page, {
+    name: 'beta.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<title>Beta Keep Target</title><h1 id="beta">Beta</h1><p id="paragraph">Beta body</p>'),
+  });
+  await drawBodyStroke(page);
+  await returnToLibrary(page);
+
+  await page.getByRole('button', { name: '管理 Alpha Delete Target' }).click();
+  await page.getByRole('button', { name: '删除资料' }).click();
+  let confirmation = page.getByRole('dialog', { name: '删除资料确认' });
+  await expect(confirmation).toContainText('Alpha Delete Target');
+  await expect(confirmation).toContainText('不可撤销');
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Alpha Delete Target', exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: '管理资料' }).getByRole('button', { name: '关闭' }).click();
+
+  await page.getByRole('button', { name: 'Alpha Delete Target', exact: true }).click();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(1);
+  await returnToLibrary(page);
+
+  await page.getByRole('button', { name: '管理 Alpha Delete Target' }).click();
+  await page.getByRole('button', { name: '删除资料' }).click();
+  confirmation = page.getByRole('dialog', { name: '删除资料确认' });
+  await confirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.getByRole('dialog', { name: '管理资料' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Alpha Delete Target', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Beta Keep Target', exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Alpha Delete Target', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Beta Keep Target', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Beta Keep Target', exact: true }).click();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(1);
+});
+
+test('revision deletion can be cancelled and remains deleted after reload', async ({ page }) => {
+  await importHtml(page, {
+    name: 'revision-v1.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<title>Revision Cancel Target</title><h1 id="one">Revision one</h1><p>Body</p>'),
+  });
+  await returnToLibrary(page);
+  await page.getByRole('button', { name: '管理 Revision Cancel Target' }).click();
+  const manageDialog = page.getByRole('dialog', { name: '管理资料' });
+  await manageDialog.getByTestId('revision-file-input').setInputFiles({
+    name: 'revision-v2.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<title>Revision Cancel Target</title><h1 id="one">Revision two</h1><p>Body</p>'),
+  });
+  await page.getByTestId('trust-interactive').click();
+  const currentRow = manageDialog.locator('.revision-row').filter({ hasText: 'revision-v2.html' });
+  await expect(currentRow.getByRole('button', { name: '删除版本 revision-v2.html' })).toBeDisabled();
+  await manageDialog.getByRole('button', { name: '关闭' }).click();
+
+  await page.getByRole('button', { name: '管理 Revision Cancel Target' }).click();
+  const oldRow = page.getByRole('dialog', { name: '管理资料' }).locator('.revision-row').filter({ hasText: 'revision-v1.html' });
+  await oldRow.getByRole('button', { name: '删除版本 revision-v1.html' }).click();
+  let confirmation = page.getByRole('dialog', { name: '删除版本确认' });
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(oldRow).toBeVisible();
+
+  await oldRow.getByRole('button', { name: '删除版本 revision-v1.html' }).click();
+  confirmation = page.getByRole('dialog', { name: '删除版本确认' });
+  await confirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(oldRow).toHaveCount(0);
+  await page.getByRole('dialog', { name: '管理资料' }).getByRole('button', { name: '关闭' }).click();
+
+  await page.reload();
+  await page.getByRole('button', { name: '管理 Revision Cancel Target' }).click();
+  await expect(page.getByRole('dialog', { name: '管理资料' }).locator('.revision-row').filter({ hasText: 'revision-v1.html' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '管理资料' }).locator('.revision-row').filter({ hasText: 'revision-v2.html' })).toBeVisible();
+});
+
+test('failed document deletion shows a retryable error without removing the target', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalDelete = IDBObjectStore.prototype.delete;
+    let failed = false;
+    IDBObjectStore.prototype.delete = function (...args: Parameters<IDBObjectStore['delete']>) {
+      if (this.name === 'documents' && !failed) {
+        failed = true;
+        throw new DOMException('Simulated document delete failure', 'QuotaExceededError');
+      }
+      return originalDelete.apply(this, args);
+    };
+  });
+  await importHtml(page, {
+    name: 'retry.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<title>Delete Retry Target</title><h1>Retry</h1><p>Body</p>'),
+  });
+  await returnToLibrary(page);
+  await page.getByRole('button', { name: '管理 Delete Retry Target' }).click();
+  await page.getByRole('button', { name: '删除资料' }).click();
+  const confirmation = page.getByRole('dialog', { name: '删除资料确认' });
+  await confirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(confirmation.getByRole('alert')).toContainText('Simulated document delete failure');
+  await expect(page.getByRole('button', { name: 'Delete Retry Target', exact: true })).toBeVisible();
+  await confirmation.getByRole('button', { name: '确认删除' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Delete Retry Target', exact: true })).toHaveCount(0);
+});
+
+test('body and note clearing require confirmation, support cancel, and preserve undo', async ({ page }) => {
+  await importHtml(page, staticFile);
+  await drawBodyStroke(page);
+  await page.getByRole('button', { name: '清空当前批注' }).click();
+  let confirmation = page.getByRole('dialog', { name: '清空正文批注' });
+  await expect(confirmation).toContainText('撤销');
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(1);
+  await page.getByRole('button', { name: '清空当前批注' }).click();
+  confirmation = page.getByRole('dialog', { name: '清空正文批注' });
+  await confirmation.getByRole('button', { name: '确认清空' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(1);
+
+  await drawNoteStroke(page);
+  await setNotesOpen(page, false);
+  await page.getByRole('button', { name: '清空当前批注' }).click();
+  confirmation = page.getByRole('dialog', { name: '清空笔记批注' });
+  await expect(confirmation).toContainText('撤销');
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await setNotesOpen(page, true);
+  await expect(page.locator('.note-canvas [data-stroke-id]')).toHaveCount(1);
+  await setNotesOpen(page, false);
+  await page.getByRole('button', { name: '清空当前批注' }).click();
+  confirmation = page.getByRole('dialog', { name: '清空笔记批注' });
+  await confirmation.getByRole('button', { name: '确认清空' }).click();
+  await expect(confirmation).toBeHidden();
+  await setNotesOpen(page, true);
+  await expect(page.locator('.note-canvas [data-stroke-id]')).toHaveCount(0);
+  await setNotesOpen(page, false);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await setNotesOpen(page, true);
+  await expect(page.locator('.note-canvas [data-stroke-id]')).toHaveCount(1);
 });

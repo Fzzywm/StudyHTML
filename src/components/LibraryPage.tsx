@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { DocumentRevisionSummary, LibraryDocument } from '../core/types';
 import { APP_VERSION } from '../version';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface LibraryPageProps {
   documents: LibraryDocument[];
@@ -58,6 +59,10 @@ interface LibraryPageProps {
 }
 
 type LibraryFilter = 'all' | 'recent' | 'favorite' | 'review';
+
+type PendingDelete =
+  | { kind: 'document'; document: LibraryDocument }
+  | { kind: 'revision'; documentId: string; revision: DocumentRevisionSummary };
 
 function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
@@ -124,6 +129,10 @@ export function LibraryPage({
   const [editTitle, setEditTitle] = useState('');
   const [editCourse, setEditCourse] = useState('');
   const [managingBusy, setManagingBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteBusyRef = useRef(false);
   const transferBusy = backupBusy || restoreBusy;
   const managing = useMemo(
     () => documents.find((document) => document.id === managingId) || null,
@@ -149,6 +158,8 @@ export function LibraryPage({
   }, [course, deferredQuery, documents, filter]);
 
   function openManager(document: LibraryDocument) {
+    setPendingDelete(null);
+    setDeleteError(null);
     setManagingId(document.id);
     setEditTitle(document.title);
     setEditCourse(document.course);
@@ -168,17 +179,66 @@ export function LibraryPage({
     }
   }
 
-  async function removeManagingDocument() {
-    if (!managing || managingBusy) return;
-    if (!window.confirm(`删除“${managing.title}”及其全部本地笔迹、笔记和进度？此操作不可撤销。`)) return;
-    setManagingBusy(true);
+  function requestDeleteDocument() {
+    if (!managing || managingBusy || deleteBusyRef.current) return;
+    setDeleteError(null);
+    setPendingDelete({ kind: 'document', document: managing });
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || deleteBusyRef.current) return;
+    const target = pendingDelete;
+    if (target.kind === 'document') {
+      const current = documents.find((document) => document.id === target.document.id);
+      if (!current) {
+        setDeleteError('目标资料或版本已不存在，未执行删除。');
+        return;
+      }
+      if (managingId !== current.id) {
+        setDeleteError('当前管理对象已切换，未执行删除。');
+        return;
+      }
+      deleteBusyRef.current = true;
+      setDeleteBusy(true);
+      setDeleteError(null);
+      try {
+        await onDeleteDocument(current);
+        setPendingDelete(null);
+        setManagingId(null);
+      } catch (reason) {
+        setDeleteError(reason instanceof Error ? reason.message : '删除资料失败，请重试。');
+      } finally {
+        deleteBusyRef.current = false;
+        setDeleteBusy(false);
+      }
+      return;
+    }
+
+    const currentDocument = documents.find((document) => document.id === target.documentId);
+    const currentRevision = revisions.find((revision) => revision.id === target.revision.id);
+    if (!currentDocument || !currentRevision) {
+      setDeleteError('目标资料或版本已不存在，未执行删除。');
+      return;
+    }
+    if (managingId !== currentDocument.id) {
+      setDeleteError('当前管理对象已切换，未执行删除。');
+      return;
+    }
+    if (currentRevision.id === currentDocument.currentRevisionId) {
+      setDeleteError('该版本已成为当前版本，不能删除。');
+      return;
+    }
+    deleteBusyRef.current = true;
+    setDeleteBusy(true);
+    setDeleteError(null);
     try {
-      await onDeleteDocument(managing);
-      setManagingId(null);
-    } catch {
-      // The parent exposes the persistence error; keep the dialog open for retry.
+      await onDeleteRevision(currentDocument.id, currentRevision.id);
+      setPendingDelete(null);
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : '删除版本失败，请重试。');
     } finally {
-      setManagingBusy(false);
+      deleteBusyRef.current = false;
+      setDeleteBusy(false);
     }
   }
 
@@ -194,18 +254,10 @@ export function LibraryPage({
     }
   }
 
-  async function removeRevision(revision: DocumentRevisionSummary) {
-    if (!managing || managingBusy || revision.id === managing.currentRevisionId) return;
-    const label = revision.sourceFileName || revision.id;
-    if (!window.confirm(`删除版本“${label}”及其 ${revision.strokeCount} 条笔迹、${revision.notePageCount} 个笔记页、学习状态和阅读进度？此操作不可撤销。`)) return;
-    setManagingBusy(true);
-    try {
-      await onDeleteRevision(managing.id, revision.id);
-    } catch {
-      // The parent exposes the persistence error; keep the dialog open for retry.
-    } finally {
-      setManagingBusy(false);
-    }
+  function requestDeleteRevision(revision: DocumentRevisionSummary) {
+    if (!managing || managingBusy || deleteBusyRef.current || revision.id === managing.currentRevisionId) return;
+    setDeleteError(null);
+    setPendingDelete({ kind: 'revision', documentId: managing.id, revision });
   }
 
   return (
@@ -484,7 +536,7 @@ export function LibraryPage({
               type="button"
               className="icon-button dialog-close"
               aria-label="关闭"
-              disabled={managingBusy}
+              disabled={managingBusy || deleteBusy}
               onClick={() => setManagingId(null)}
             >
               <X size={19} />
@@ -525,13 +577,13 @@ export function LibraryPage({
                 <button
                   type="button"
                   className="danger-button"
-                  disabled={managingBusy}
-                  onClick={() => void removeManagingDocument()}
+                  disabled={managingBusy || deleteBusy}
+                  onClick={requestDeleteDocument}
                 >
                   <Trash2 size={16} />
                   删除资料
                 </button>
-                <button type="submit" className="primary-button" disabled={managingBusy || !editTitle.trim() || !editCourse.trim()}>
+                <button type="submit" className="primary-button" disabled={managingBusy || deleteBusy || !editTitle.trim() || !editCourse.trim()}>
                   保存
                 </button>
               </div>
@@ -542,7 +594,7 @@ export function LibraryPage({
                 <button
                   type="button"
                   className="secondary-button compact-button"
-                  disabled={managingBusy}
+                  disabled={managingBusy || deleteBusy}
                   onClick={() => onRequestRevisionFile
                     ? onRequestRevisionFile(managing.id)
                     : revisionInputRef.current?.click()}
@@ -587,7 +639,7 @@ export function LibraryPage({
                             type="button"
                             className="secondary-button compact-button"
                             aria-label={`切换版本 ${label}`}
-                            disabled={managingBusy || current}
+                            disabled={managingBusy || deleteBusy || current}
                             onClick={() => void switchRevision(revision)}
                           >
                             <ArrowLeftRight size={15} />
@@ -598,8 +650,8 @@ export function LibraryPage({
                             className="icon-button"
                             aria-label={`删除版本 ${label}`}
                             title="删除版本"
-                            disabled={managingBusy || current}
-                            onClick={() => void removeRevision(revision)}
+                            disabled={managingBusy || deleteBusy || current}
+                            onClick={() => requestDeleteRevision(revision)}
                           >
                             <Trash2 size={16} />
                           </button>
@@ -612,6 +664,23 @@ export function LibraryPage({
             </section>
           </section>
         </div>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={pendingDelete.kind === 'document' ? '删除资料确认' : '删除版本确认'}
+          description={pendingDelete.kind === 'document'
+            ? `将删除“${pendingDelete.document.title}”及其全部本地笔迹、笔记和进度（含学习状态）。此操作不可撤销。`
+            : `将删除版本“${pendingDelete.revision.sourceFileName || pendingDelete.revision.id}”及其 ${pendingDelete.revision.strokeCount} 条笔迹、${pendingDelete.revision.notePageCount} 个笔记页、学习状态和阅读进度。此操作不可撤销。`}
+          busy={deleteBusy}
+          error={deleteError}
+          onConfirm={confirmDelete}
+          onCancel={() => {
+            if (deleteBusyRef.current) return;
+            setPendingDelete(null);
+            setDeleteError(null);
+          }}
+        />
       )}
     </div>
   );

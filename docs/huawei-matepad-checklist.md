@@ -266,3 +266,14 @@ The following items were verified on MuMu Android 12/API 32 with WebView `110.0.
 - [x] MatePad / HarmonyOS 4.2.0 / Huawei Stylus physical acceptance, conditional pass for personal daily trial with one accepted experience limitation.
 
 See `docs/android-acceptance.md` for details and limits. Emulator checks alone do not authorize MatePad acceptance; the physical result is recorded separately above.
+
+## Maintenance 0.6.1 MatePad Covering Installation
+
+- [ ] 从已安装的 `0.6.0-alpha` version code `1` 覆盖安装 `0.6.1-alpha` version code `2`，无需卸载。
+- [ ] 覆盖后资料、正文笔迹、独立笔记、复习状态和阅读进度保留。
+- [ ] 删除资料弹窗显示对象和不可撤销提示；取消、关闭和系统返回键均不删除。
+- [ ] 确认删除后目标资料消失，其他资料和笔记不受影响；强制停止并重启后目标资料不恢复。
+- [ ] 删除非当前版本前显示确认；当前版本仍不可删除。
+- [ ] 正文和独立笔记清空显示确认；取消不清空，确认后可撤销恢复。
+- [ ] 删除或清空失败时显示可见错误并允许重试。
+- [ ] 新版页眉显示 `0.6.1-alpha`，离线启动和原有手写流程正常。

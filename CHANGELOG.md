@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.1-alpha
+
+### Fixed
+
+- Replaced all business `window.confirm` calls with a trusted React confirmation dialog so destructive actions work in Android WebView without enabling native JavaScript popups.
+- Added confirmation, cancellation, busy locking, visible errors, retry, and target snapshot revalidation for document deletion, non-current revision deletion, body annotation clearing, and independent-note page clearing.
+- Preserved current-version deletion protection, database transactions, cascade semantics, and annotation undo. Clearing now cancels active input and drains pending writes before deletion; body clearing persists deletion before clearing runtime history.
+- Added Android back handling through `OnBackPressedDispatcher` and a cancelable `studyhtml:back` event. Back cancels an idle confirmation, is consumed while busy, and otherwise exits the APP.
+- Kept application ID `com.studyhtml.app`, the original local HTTPS origin, Dexie v4/nine tables, offline policy, sandbox/CSP, and the long-term signing certificate. Version code increases from delivered `1` to `2`.
+
+### Verification
+
+- Added focused unit and Playwright coverage for confirmation/cancellation, current-version protection, failure retry, duplicate submission, target isolation, clearing undo, and deletion persistence after reload.
+- Final automated counts, signed APK metadata, emulator covering-update evidence, and remaining MatePad acceptance items are recorded in `docs/test-report.md`, `docs/android-acceptance.md`, and the final delivery report.
+
 ## 0.6.0-alpha
 
 ### Android

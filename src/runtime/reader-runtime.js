@@ -13,7 +13,7 @@
   var sessionId = bootstrap.sessionId;
   var documentId = bootstrap.documentId;
   var revisionId = bootstrap.revisionId;
-  var runtimeVersion = '0.6.0-alpha-runtime-1';
+  var runtimeVersion = '0.6.1-alpha-runtime-1';
   window.parent.postMessage({
     v: 1,
     type: 'STUDYHTML_HELLO',
@@ -988,6 +988,22 @@
     }
   }
 
+  function cancelActiveInput() {
+    if (draftFrame) cancelAnimationFrame(draftFrame);
+    draftFrame = 0;
+    if (activeDraw) {
+      releasePointer(activeDraw.element, activeDraw.pointerId);
+      activeDraw = null;
+      diagnosticEvent('handwriting-end');
+    }
+    if (activeErase) {
+      releasePointer(activeErase.element, activeErase.pointerId);
+      activeErase = null;
+      hideEraserCursor();
+    }
+    renderDraft();
+  }
+
   function onPointerDown(event) {
     if (updateLocked) return;
     if (!ready || !acceptedPointer(event)) return;
@@ -1238,9 +1254,10 @@
         break;
       }
       case 'CLEAR': {
+        cancelActiveInput();
         var removed = history.clear();
         syncStrokes();
-        if (removed.length) {
+        if (removed.length && payload.persisted !== true) {
           post('STROKES_DELETE', {
             ids: removed.map(function (stroke) { return stroke.id; }),
             historyRollback: historyRollback(null),
@@ -1250,6 +1267,9 @@
         historyState();
         break;
       }
+      case 'CANCEL_ACTIVE_INPUT':
+        cancelActiveInput();
+        break;
       case 'NAVIGATE': {
         var target = document.getElementById(payload.id) || document.querySelector('[data-studyhtml-anchor="' + payload.id + '"]');
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });

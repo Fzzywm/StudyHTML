@@ -21,6 +21,7 @@ export type ProtocolType =
   | 'UNDO'
   | 'REDO'
   | 'CLEAR'
+  | 'CANCEL_ACTIVE_INPUT'
   | 'NAVIGATE'
   | 'RESTORE_PROGRESS'
   | 'REQUEST_PROGRESS'
@@ -318,6 +319,7 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
     case 'REQUEST_PROGRESS':
     case 'PREPARE_UPDATE':
     case 'CANCEL_UPDATE_PREPARATION':
+    case 'CANCEL_ACTIVE_INPUT':
       return payload === undefined;
     case 'UPDATE_PREPARED':
       return isRecord(payload) && typeof payload.activeInput === 'boolean';

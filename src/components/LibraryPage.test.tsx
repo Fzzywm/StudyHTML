@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentRevisionSummary, LibraryDocument } from '../core/types';
 import { LibraryPage } from './LibraryPage';
@@ -66,7 +66,7 @@ describe('LibraryPage', () => {
   it('shows the release version on the initial page', () => {
     renderLibrary([]);
 
-    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.6.0-alpha');
+    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.6.1-alpha');
   });
 
   it('opens diagnostics only through the explicit entry', () => {
@@ -207,6 +207,156 @@ describe('LibraryPage', () => {
     expect(within(dialog).getByText('v1.html')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: '删除版本 v2.html' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: '删除版本 v1.html' })).toBeEnabled();
+  });
+
+  it('requires React confirmation before deleting a document and cancels without deletion', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const remove = vi.fn(async () => undefined);
+    renderLibrary([document('a', 'Alpha', '数学')], { onDeleteDocument: remove });
+
+    fireEvent.click(screen.getByRole('button', { name: '管理 Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除资料' }));
+
+    const confirmation = screen.getByRole('dialog', { name: '删除资料确认' });
+    expect(confirmation).toHaveTextContent('Alpha');
+    expect(confirmation).toHaveTextContent('全部本地笔迹、笔记和进度');
+    expect(confirmation).toHaveTextContent('不可撤销');
+    expect(remove).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '删除资料确认' })).not.toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除资料' }));
+    const backEvent = new CustomEvent('studyhtml:back', { cancelable: true });
+    act(() => window.dispatchEvent(backEvent));
+    expect(backEvent.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog', { name: '删除资料确认' })).not.toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it('prevents duplicate document deletion while the confirmed operation is pending', async () => {
+    let resolveDelete!: () => void;
+    const deletion = new Promise<void>((resolve) => { resolveDelete = resolve; });
+    const remove = vi.fn(() => deletion);
+    renderLibrary([document('a', 'Alpha', '数学')], { onDeleteDocument: remove });
+
+    fireEvent.click(screen.getByRole('button', { name: '管理 Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除资料' }));
+    const confirmation = screen.getByRole('dialog', { name: '删除资料确认' });
+    const confirmButton = within(confirmation).getByRole('button', { name: '确认删除' });
+    fireEvent.click(confirmButton);
+    fireEvent.click(confirmButton);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(confirmButton).toBeDisabled();
+    expect(confirmation).toHaveTextContent('正在删除');
+    expect(within(confirmation).getByRole('button', { name: '取消' })).toBeDisabled();
+    const backEvent = new CustomEvent('studyhtml:back', { cancelable: true });
+    act(() => window.dispatchEvent(backEvent));
+    expect(backEvent.defaultPrevented).toBe(true);
+    expect(confirmation).toBeInTheDocument();
+
+    resolveDelete();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '删除资料确认' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('dialog', { name: '管理资料' })).not.toBeInTheDocument();
+  });
+
+  it('keeps document confirmation open with a visible error and allows retry', async () => {
+    const remove = vi.fn()
+      .mockRejectedValueOnce(new Error('删除事务失败，请重试。'))
+      .mockResolvedValueOnce(undefined);
+    renderLibrary([document('a', 'Alpha', '数学')], { onDeleteDocument: remove });
+
+    fireEvent.click(screen.getByRole('button', { name: '管理 Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除资料' }));
+    let confirmation = screen.getByRole('dialog', { name: '删除资料确认' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认删除' }));
+
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent('删除事务失败，请重试。');
+    expect(confirmation).toBeInTheDocument();
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '删除资料确认' })).not.toBeInTheDocument();
+    });
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('confirms revision deletion and revalidates that the target is not current', async () => {
+    const now = new Date().toISOString();
+    const revisions: DocumentRevisionSummary[] = [
+      {
+        id: 'a-rev-2',
+        documentId: 'a',
+        hash: 'b'.repeat(64),
+        createdAt: now,
+        sourceFileName: 'v2.html',
+        size: 2048,
+        strokeCount: 1,
+        notePageCount: 2,
+        studyStateCount: 1,
+        hasProgress: true,
+      },
+      {
+        id: 'a-rev-1',
+        documentId: 'a',
+        hash: 'a'.repeat(64),
+        createdAt: now,
+        sourceFileName: 'v1.html',
+        size: 1024,
+        strokeCount: 3,
+        notePageCount: 2,
+        studyStateCount: 1,
+        hasProgress: true,
+      },
+    ];
+    const remove = vi.fn(async () => undefined);
+    const view = renderLibrary([document('a', 'Alpha', '数学', { currentRevisionId: 'a-rev-2' })], {
+      revisions,
+      onDeleteRevision: remove,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '管理 Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除版本 v1.html' }));
+    const confirmation = screen.getByRole('dialog', { name: '删除版本确认' });
+    expect(confirmation).toHaveTextContent('v1.html');
+    expect(confirmation).toHaveTextContent('3 条笔迹');
+    expect(confirmation).toHaveTextContent('不可撤销');
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }));
+    expect(remove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除版本 v1.html' }));
+    view.rerender(
+      <LibraryPage
+        documents={[document('a', 'Alpha', '数学', { currentRevisionId: 'a-rev-1' })]}
+        importing={false}
+        error={null}
+        onChooseFile={() => undefined}
+        onOpen={() => undefined}
+        onImportJsonFile={() => undefined}
+        onToggleFlag={() => undefined}
+        onUpdateMetadata={async () => undefined}
+        onDeleteDocument={async () => undefined}
+        onCreateBackup={async () => undefined}
+        onRestoreBackupFile={() => undefined}
+        onOpenReview={() => undefined}
+        revisions={revisions}
+        revisionsLoading={false}
+        onLoadRevisions={async () => undefined}
+        onImportRevisionFile={() => undefined}
+        onSwitchRevision={async () => undefined}
+        onDeleteRevision={remove}
+      />,
+    );
+    fireEvent.click(within(screen.getByRole('dialog', { name: '删除版本确认' })).getByRole('button', { name: '确认删除' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('当前版本');
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('keeps the management dialog open until metadata persistence completes', async () => {

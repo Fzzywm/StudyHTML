@@ -4,17 +4,19 @@ StudyHTML 是一个本地优先的交互式 HTML 笔记阅读器。前几阶段�
 
 当前包含 Web/PWA 候选和 Android alpha 技术验证构建，不包含 HarmonyOS NEXT 原生实现、PDF、多资源 ZIP 教材导入、便携式 HTML/ZIP 导出或云同步。数据库仍为 Dexie v4，没有新增表或迁移。
 
-Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），项目进入日常使用与维护阶段，开发冻结。已验收源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`；后续文档归档提交与构建提交明确区分。alpha 标识保留，不代表公开稳定版发布验收。
+Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），项目进入日常使用与维护阶段。已验收源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`；后续文档归档提交与构建提交明确区分。2026-12-11 用户另行授权 `0.6.1-alpha` 确认弹窗专项修复，版本代码为 `2`，用于覆盖已安装的 code `1`，不开启新里程碑。alpha 标识保留，不代表公开稳定版发布验收。
 
 本仓库是经过隐私清理的独立源码快照，不继承原始开发历史，也不包含私人教材、笔记、诊断原始数据、签名材料或 APK。原始基线、排除范围和维护边界见 [私有托管说明](docs/hosting.md)。
 
-当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android alpha：`0.6.0-alpha`，包名 `com.studyhtml.app`，最终 version code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
+当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android 维护候选：`0.6.1-alpha`，包名 `com.studyhtml.app`，version code `2`；已验收 `0.6.0-alpha` 保持 code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
 
 `0.5.2` 主要优化阅读器性能：双侧栏同时收起时 iframe 占满可用宽度；阅读模式按需创建手写层；打开已有资料复用内存中的预处理模板；大型内联 MathJax 在阅读器就绪后启动；滚动进度直接更新进度条；笔记草稿按动画帧合并渲染。这些优化不改变隔离模型、Dexie v4 数据结构或本地存储内容。
 
 `0.5.3-dev` 为里程碑 B 稳定化候选：补充动态视口回退、修正正文 SVG 批注层溢出、限制 Service Worker Shell 缓存覆盖、加强 iframe 通信撤销，并避免所有权校验重复读取完整 revision HTML。诊断模式保持默认关闭、有界采样，新增能力矩阵、视觉视口底部差距、WebView 身份预留字段和单次记录多场景标记。B 的独立审查已完成；B.1 根据审查补足更新前最终保存、iframe 导航兜底和审查包完整性校验，并获得允许进入 C 的有条件独立通过。Web/PWA 正式发布与 PWA 真机验收仍未完成；Android APK 的里程碑 D 验收结果见下段。使用流程见 [真机诊断说明](docs/diagnostics.md)。
 
 `0.6.0-alpha` 在相同 Web 核心外增加 Kotlin Android WebView 壳，通过 `WebViewAssetLoader` 提供固定本地 HTTPS origin，不依赖 Netlify 或其他外部服务器。Android 使用 AndroidX WebKit 安全消息和 SAF 文件选择器，不向导入 HTML 暴露高权限接口，也不注册 Web/PWA Service Worker。构建、签名、安装和迁移见 [Android 构建说明](docs/android-build.md)，模拟器证据与真机门禁见 [Android 验收说明](docs/android-acceptance.md)，安全边界见 [原生应用架构](docs/native-app-architecture.md)。
+
+`0.6.1-alpha` 将资料删除、非当前版本删除、正文批注清空和独立笔记当前页清空改为可信 React 确认弹窗，避免 Android WebView 未配置 `WebChromeClient` 时抑制 `window.confirm`。弹窗支持取消、关闭、Esc 和 Android 返回键；确认后重新校验目标快照，忙碌期间禁止重复提交，失败时显示错误并允许重试。清空批注保留撤销，并在删除前排空待保存写入、取消活动笔划，防止残留保存回写。
 
 ## 环境要求
 
@@ -44,14 +46,14 @@ npm run build
 
 ## Android Alpha
 
-最终交付目标为 `artifacts/android/StudyHTML-0.6.0-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.6.0-alpha`，最终 version code 为 `1`。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
+当前维护交付目标为 `artifacts/android/StudyHTML-0.6.1-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.6.1-alpha`，version code 为 `2`。原 `StudyHTML-0.6.0-alpha.apk` 保留不覆盖。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
 
-以下命令保留为未来授权维护参考；当前开发冻结期间不要重新构建、签名或安装，也不要覆盖现有 APK 和 sidecar。
+以下命令用于已授权的 `0.6.1-alpha` 专项维护。构建前必须提交全部源码和文档，使用原长期签名，并保留 `0.6.0-alpha` APK 与 sidecar。
 
 ```powershell
-.\scripts\build-android.ps1 -VersionCode 1
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.6.0-alpha.apk
-adb install -r .\artifacts\android\StudyHTML-0.6.0-alpha.apk
+.\scripts\build-android.ps1 -VersionCode 2
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.6.1-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
+adb install -r .\artifacts\android\StudyHTML-0.6.1-alpha.apk
 ```
 
 APK 与 PWA 可并存，但两者 IndexedDB 存储独立。从 PWA 迁移时，先在 Web/PWA 导出“备份 JSON”，再在 APK 中使用“恢复备份”。备份保留原始 HTML、文档和 revision、锚点、正文矢量笔迹、独立笔记、复习状态、阅读进度和现有格式支持的设置。覆盖更新必须保持相同包名和签名，并提高 version code；不要通过卸载来绕过更新失败，否则会删除本地数据。
@@ -80,7 +82,7 @@ npm run review:package -- --base <approved-base> --name <review-name>
 npm run review:verify -- review-artifacts/extracted/<review-name>
 ```
 
-脚本会生成所选提交范围的 diff、构建清单和精简 ZIP。它用 Git 跟踪清单校验源码和测试文件完整性，并排除 `.git`、`node_modules`、浏览器/Gradle/npm 缓存、SDK、构建输出、私人数据和签名文件。解压校验检查文件清单、哈希、`dist` 引用资源和构建标识。APK 独立交付，不重复放入审查 ZIP；最终 APK SHA-256 和最终 source HEAD 只写入被忽略的 `artifacts/android/StudyHTML-0.6.0-alpha.json`。输出位于被 Git 忽略的 `review-artifacts/`。
+脚本会生成所选提交范围的 diff、构建清单和精简 ZIP。它用 Git 跟踪清单校验源码和测试文件完整性，并排除 `.git`、`node_modules`、浏览器/Gradle/npm 缓存、SDK、构建输出、私人数据和签名文件。解压校验检查文件清单、哈希、`dist` 引用资源和构建标识。APK 独立交付，不重复放入审查 ZIP；当前 APK SHA-256 和 source HEAD 只写入被忽略的 `artifacts/android/StudyHTML-0.6.1-alpha.json`。输出位于被 Git 忽略的 `review-artifacts/`。
 
 端到端测试会启动 Vite production preview，直接验证 `dist/` 中的 Web App Manifest、Service Worker 注册与激活、离线刷新、哈希资源缓存、导航回退、确认式更新、IndexedDB 跨更新保留、HTTP 非安全上下文回退和平板触控命中区域。`0.5.2` 覆盖双侧栏收起满宽、阅读模式懒加载、按需锚点恢复、大型 MathJax 延迟启动、目录偏移缓存和笔记草稿动画帧合并。`0.5.3-dev` 增加动态视口回退、SVG 覆盖层收缩、Shell 缓存保护、iframe 意外导航撤销、诊断能力/场景标记以及既有医学教材、适配器、资料库、备份恢复、复习和 revision 隔离回归。
 
@@ -101,7 +103,7 @@ npm run review:verify -- review-artifacts/extracted/<review-name>
 11. “备份 JSON”导出 documents、revisions、anchors、strokes、notePages、textNotes、studyStates、readingProgress 和 settings。恢复前会严格校验并显示冲突；可选择保留本地冲突项或用备份覆盖冲突项，未匹配的本地数据不会被删除，写入失败会整体回滚。
 12. 在“管理资料”中可导入新版本、切换当前版本或删除非当前版本。每个版本拥有独立的笔迹、笔记页、学习状态和阅读进度；切换版本会恢复该版本的安全/交互模式、适配器和统计信息。删除版本前必须明确确认。
 13. 旧版单独导出的 JSON 可先导入对应 HTML，再在资料库选择“导入旧 JSON 笔记”并指定目标文档。所有知识点身份必须匹配，否则不会写入任何数据；同一份 JSON 重复导入到同一文档会被拒绝。
-14. Web/PWA 资料库页眉的“版本 0.5.3-dev”和 Android 的“版本 0.6.0-alpha”用于核对候选构建；诊断报告中的构建标识、资源哈希、WebView 身份和缓存名称可进一步确认实际运行版本。
+14. Web/PWA 资料库页眉的“版本 0.5.3-dev”和 Android 的“版本 0.6.1-alpha”用于核对当前候选构建；诊断报告中的构建标识、资源哈希、WebView 身份和缓存名称可进一步确认实际运行版本。
 15. Web/PWA 首次通过 HTTPS 或 localhost 打开后，Service Worker 会缓存应用外壳和带哈希静态资源；Android APK 不注册该 Service Worker。发现新版本时只在页面内显示提示；存在未解决写入时更新按钮保持禁用，用户确认后才会激活并重新载入。缓存升级不会删除 IndexedDB 资料。
 16. 需要排查真机回归时，在资料库或阅读器打开“诊断”，按“开始记录 → 重现问题 → 停止记录 → 导出报告”操作。记录过程中可用场景选择器和“标记场景”区分布局、滚动、正文手写和独立笔记；诊断默认关闭，报告不包含教材正文、文件名、笔迹坐标或笔记内容。
 

@@ -696,5 +696,15 @@ describe('App phase four workflows', () => {
     });
     expect(await loadProgress(imported.document.id, imported.revision.id)).toMatchObject({ scrollY: 120 });
     expect(await loadStrokes(imported.document.id, imported.revision.id)).toHaveLength(1);
+
+    const removableRow = within(manageDialog).getByTestId(`revision-${newRevisionId}`);
+    fireEvent.click(within(removableRow).getByRole('button', { name: /删除版本/ }));
+    const deleteConfirmation = within(screen.getByRole('dialog', { name: '删除版本确认' }));
+    fireEvent.click(deleteConfirmation.getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(within(manageDialog).queryByTestId(`revision-${newRevisionId}`)).not.toBeInTheDocument();
+    });
+    expect(await db.revisions.get(newRevisionId)).toBeUndefined();
+    expect(await loadStrokes(imported.document.id, imported.revision.id)).toHaveLength(1);
   });
 });

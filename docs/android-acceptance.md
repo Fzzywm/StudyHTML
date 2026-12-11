@@ -1,10 +1,18 @@
 # StudyHTML Android Acceptance
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Scope
 
 This document records milestone-C Android evidence and milestone-D Huawei MatePad / HarmonyOS 4.2.0 / Huawei Stylus acceptance. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D returned a conditional pass for personal daily trial on 2026-12-10; it is not public stable-release approval.
+
+## Maintenance 0.6.1 Candidate Gate
+
+The `0.6.1-alpha` candidate uses version code `2`, package `com.studyhtml.app`, the original local HTTPS origin, and the same long-term certificate. It replaces suppressed JavaScript confirmations with trusted React dialogs and adds Android back handling. The accepted `0.6.0-alpha` code `1` APK remains unchanged.
+
+Required emulator evidence before delivery: install over code `1` with `adb install -r`; verify document, body stroke, note, review state, and reading progress preservation; exercise Android back cancellation, cancel/close, confirm, visible failure and retry, duplicate-click protection, deletion isolation, and deletion persistence after force-stop/restart. MatePad covering installation remains a separate user acceptance gate.
+
+Automated verification for this candidate passed TypeScript, Vitest 256/256, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29, production build, and `git diff --check`. Signed APK and emulator observations are added after those gates complete.
 
 ## Milestone D MatePad Acceptance
 
@@ -151,6 +159,7 @@ The `10c32f5` current-source debug build passed the offline restore, lifecycle-r
 ## Not Verified
 
 - MatePad covering installation of the delivered APK.
+- MatePad covering installation of `0.6.1-alpha` and confirmation-dialog behavior on Huawei WebView.
 - Long-term daily-use and storage-quota pressure behavior.
 - Exhaustive Huawei Stylus Gen 3 pressure-curve, hover, and palm-rejection coverage beyond the accepted checklist.
 - Picker/parse-specific failure coverage and extreme large-file behavior.

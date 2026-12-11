@@ -1,18 +1,20 @@
 # StudyHTML Handoff
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## 1. Current Task And State
+
+The user authorized a scoped `0.6.1-alpha` maintenance task on 2026-12-11 after Android WebView suppressed `window.confirm`, making delete actions appear unresponsive. The candidate uses version code `2`, keeps the accepted code `1` APK and long-term signing identity, and replaces all business confirmations with trusted React dialogs. Work stays on `codex/maintenance-0.6.1`; no push, remote-main merge, public release, or new milestone is authorized. After delivery, stop for ChatGPT independent review and user MatePad covering-install acceptance.
 
 Milestone B.1 is complete at `b81b0bbac92b64dcc1a54612388470a68783f795` with build identity `b81b0bb-3881febd0501`. ChatGPT's independent re-review returned a conditional pass and authorized milestone C.
 
 Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator installation, covering-update test, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, with occasional slight initial-loading and body-handwriting lag accepted as a limitation.
 
-The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`, application ID `com.studyhtml.app`, version name `0.6.0-alpha`, and version code `1`. The project is now in daily use and maintenance with development frozen. This documentation archive is a separate later commit and does not change the accepted APK or its evidence. The alpha label remains; public stable-release approval is not claimed.
+The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build identity `d2b6a99-43da4d445027`, application ID `com.studyhtml.app`, version name `0.6.0-alpha`, and version code `1`. That accepted APK and its evidence remain unchanged. The current `0.6.1-alpha` maintenance candidate is separate and does not alter the historical acceptance result. The alpha label remains; public stable-release approval is not claimed.
 
 ## 2. Branch And Git State
 
-- Branch: `main`.
+- Maintenance branch: `codex/maintenance-0.6.1`; hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7`.
 - v0.5.2 baseline: `cdba316`; milestone A: `e311144`; milestone B implementation: `3269e37`; milestone B final: `363c679`.
 - B.1 implementation: `ed5b8a4`; final commit: `b81b0bb`; clean build ID: `b81b0bb-3881febd0501`.
 - Milestone C starts from B.1 final HEAD and remains on the current branch. C.4 lifecycle implementation is `a354728`; the final transfer-idle lifecycle fix is `49f0c98`. C.5 build/review tooling is committed through `bfc27b4`.
@@ -34,6 +36,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Review packaging now includes Android source/configuration/native tests while excluding SDKs, caches, build output, local properties, private data, and signing material.
 - B.1 final-save, iframe navigation fallback, and review-package completeness checks remain intact.
 - Status, roadmap, architecture, ADR, known issues, test report, Android build/acceptance docs, README, changelog, and this handoff record the final-candidate evidence, conditional independent review, conditional MatePad acceptance, and development freeze.
+- `0.6.1-alpha` adds `ConfirmDialog`, target snapshot revalidation, pending-write draining and active-input cancellation for clears, persisted-first body clearing, and Android back coordination. It replaces all business `window.confirm` calls without enabling WebChromeClient popups or changing iframe/native permissions.
 
 ## 4. Decisions And Safety Boundaries
 
@@ -41,6 +44,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - User HTML must not receive an Android/native bridge. Android safe messages are restricted to the exact trusted main-frame URL.
 - Selected route: Kotlin WebView + AndroidX WebKit + WebViewAssetLoader + SAF; Capacitor is not selected.
 - Fixed package `com.studyhtml.app`, version name `0.6.0-alpha`, final version code `1`, and local URL `https://appassets.androidplatform.net/assets/www/index.html`.
+- The `0.6.1-alpha` maintenance candidate keeps that package, origin, database, and certificate, with version name `0.6.1-alpha` and version code `2`.
 - Signing certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`; private keys and passwords stay in ignored local files.
 - APK and PWA remain separate installations and separate IndexedDB stores. Existing `studyhtml-backup` version 1 JSON is the migration path.
 - A runtime session/nonce is not a separate isolation boundary among scripts already executing inside one imported iframe.
@@ -51,6 +55,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 - Windows/PowerShell, Node.js 24.21.0, Vitest/jsdom/fake-indexeddb, Playwright desktop and tablet-touch Chromium.
 - Verification on the review-fix source: `npm.cmd run typecheck` passed; `npm.cmd run test` 245/245 in 28 files; `npm.cmd run test:review` 10/10; `npm.cmd run test:e2e -- --reporter=line` 137 passed with 1 intentional skip; Kotlin native tests 25/25 after `--rerun-tasks`; `npm.cmd run build` passed with the existing large-chunk warning; `git diff --check` passed.
+- Final `0.6.1-alpha` sequential automated verification: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed. Signed build and emulator results are recorded separately after completion.
 - Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
 - ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
 - Milestone D physical acceptance on 2026-12-10 used Huawei MatePad, HarmonyOS 4.2.0, and Huawei Stylus. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. Verified flows include first offline launch, medical import, seven interactions, formulas, sidebar layout, independent notes, rotation, stroke persistence, force-stop recovery, JSON import/export, and PWA-backup migration.
@@ -78,6 +83,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - MatePad covering installation and long-term daily use remain unverified.
 - The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
 - PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
+- ChatGPT independent review of `0.6.1-alpha` and user MatePad covering-install acceptance remain pending. Emulator evidence does not replace either gate.
 
 ## 7. Read First In A New Session
 
@@ -85,7 +91,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 ## 8. Next Milestone Boundary
 
-No further task is authorized. Development is frozen until the user reports an actual usage problem and explicitly authorizes scoped maintenance. Do not automatically start a new milestone or repeat completed review, build, or acceptance work.
+The current task ends after `0.6.1-alpha` signed delivery, emulator evidence, and the minimal review package. No further task is authorized. Wait for ChatGPT independent review and user MatePad covering-install acceptance; do not automatically start a new milestone or repeat completed work.
 
 ## 9. Do Not Repeat
 
@@ -96,7 +102,7 @@ No further task is authorized. Development is frozen until the user reports an a
 
 ## 10. User Confirmations Needed
 
-- None for the completed archive. Future maintenance requires a new explicit user request.
+- None for the authorized `0.6.1-alpha` implementation. Future maintenance requires a new explicit user request.
 
 ## 11. Review Artifacts
 
@@ -110,8 +116,17 @@ Expected ZIP: `review-artifacts/StudyHTML-0.6.0-alpha-milestone-c-review.zip`. T
 
 Do not regenerate the review ZIP or rebuild the APK during documentation archival or freeze work.
 
+The `0.6.1-alpha` minimal package is generated from the committed maintenance source with:
+
+```powershell
+npm.cmd run review:package -- --base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1
+npm.cmd run review:verify -- review-artifacts\extracted\maintenance-0.6.1
+```
+
+Expected ZIP: `review-artifacts/StudyHTML-0.6.1-alpha-maintenance-0.6.1-review.zip`. The APK and sanitized emulator evidence are delivered separately; signing material, private textbooks, private data, and diagnostic raw files are excluded.
+
 ## 12. Suggested Next Session Prompt
 
 ```text
-请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），已验收源码提交为 d2b6a9935b4a6c63b7d54e99801c37c6a69c5635，构建标识为 d2b6a99-43da4d445027。项目已进入日常使用与维护阶段，开发冻结。不要自动开启新里程碑，不要修改 APK、签名、sidecar 或审查包，不要重复全量测试、构建、安装或审查。仅在用户报告实际使用问题并明确授权后，开展对应专项维护；所有沟通和交付报告使用中文。
+请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 的历史验收保持有效；0.6.1-alpha 是针对 Android WebView 抑制 window.confirm 的专项维护候选，version code 为 2。当前任务在交付后停止，等待 ChatGPT 独立审查和用户 MatePad 覆盖安装验收。不要自动开启新里程碑，不要推送 GitHub、合并远程 main、公开仓库、发布 Release 或修改历史验收产物；所有沟通和交付报告使用中文。
 ```

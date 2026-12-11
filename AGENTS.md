@@ -6,7 +6,7 @@ This repository is a privacy-clean source snapshot. The original development rep
 
 StudyHTML is a local-first interactive HTML notebook reader. The long-term product goal is a safe, independent, offline-installable app that preserves imported textbooks, body annotations, independent notes, review state, and reading progress across agent sessions and app updates.
 
-The project is in daily use and maintenance with development frozen. Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator evidence, covering-update evidence, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, and occasional loading/body-handwriting lag was accepted as a limitation.
+The project is in daily use and maintenance. Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator evidence, covering-update evidence, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, and occasional loading/body-handwriting lag was accepted as a limitation. A scoped `0.6.1-alpha` maintenance task was explicitly authorized on 2026-12-11 to replace suppressed JavaScript confirmation dialogs and verify the Android update path; it does not open a new milestone.
 
 The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, with build identity `d2b6a99-43da4d445027`, application ID `com.studyhtml.app`, version name `0.6.0-alpha`, and version code `1`. The original APK, signing certificate, ignored build sidecar, and review package remain the delivery evidence. A later documentation archive commit must remain distinct from that accepted APK source commit and must not rebuild or overwrite the artifacts.
 
@@ -63,13 +63,14 @@ Main source boundaries:
 - Keep one shared React/TypeScript/Vite reader core.
 - Platform capabilities must sit behind a narrow adapter boundary: file picker, import/export, lifecycle, updates, diagnostics, and storage.
 - The Android route is Kotlin/Java WebView plus AndroidX WebKit. The fixed package is `com.studyhtml.app`; version name is `0.6.0-alpha`; final version code is `1`; the fixed local page is `https://appassets.androidplatform.net/assets/www/index.html`; signing material remains local and untracked.
+- The `0.6.1-alpha` maintenance candidate keeps the same package, origin, Dexie v4/nine tables, offline policy, and long-term signing certificate, with version code `2`. The user-installed `0.6.0-alpha` remains version code `1`; earlier emulator-only code `2` builds were not delivered.
 - The release certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`. The exact delivered APK SHA-256 and final source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar.
 - The APP build must not register the Web deployment Service Worker.
 - Do not migrate IndexedDB to SQLite without new evidence and explicit authorization.
 
 ## 7. Git, Commits, And Tests
 
-- Current branch: `main`.
+- Current maintenance branch: `codex/maintenance-0.6.1`; hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` and must not be merged or pushed during this task.
 - v0.5.2 baseline: `cdba316`; milestone A: `e311144`.
 - B.1 final HEAD: `b81b0bb`; B.1 build identity: `b81b0bb-3881febd0501`.
 - Do not merge to `main`, push, create remote PRs, reset destructively, delete baselines, or overwrite unrelated user changes.
@@ -84,8 +85,8 @@ npm.cmd run test:e2e -- --reporter=line
 npm.cmd run test:review
 git diff --check
 .\gradlew.bat -p android testDebugUnitTest assembleDebug
-.\scripts\build-android.ps1 -VersionCode 1
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.6.0-alpha.apk
+.\scripts\build-android.ps1 -VersionCode 2
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.6.1-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
 ```
 
 - Record exact counts, build identity, skipped tests, and unverified physical-device items in `docs/test-report.md`.
@@ -139,12 +140,14 @@ Playwright uses the production `dist/` preview. Build before browser tests.
 - Accepted but unresolved maintenance items include occasional loading/body-writing lag, overly broad native subframe illegal-navigation handling, possible UI-thread blocking during native file I/O, lifecycle save-failure confirmation and five-second destruction fallback risk, picker/parse-specific coverage and extreme large-file behavior, MatePad covering installation and long-term use, and the existing Web/PWA cache/update blockers. Do not start fixes without a new explicit user request.
 - The medical import timeout did not reproduce in the diagnostic package; root cause remains unconfirmed and no fix is claimed.
 - PWA navigation cache isolation and update activation timing/timeout remain Web release blockers, not milestone-C APK blockers.
+- The `0.6.1-alpha` maintenance change replaces all business `window.confirm` calls with a trusted React confirmation dialog, adds Android back-event handling for that dialog, revalidates deletion/clear snapshots, drains pending writes before clearing, and preserves undo for annotation clearing. Independent ChatGPT review and MatePad covering-install acceptance remain pending until separately completed.
 
 ## 12. Review Package Rules
 
 - Use the repeatable review-package script rather than manually selecting files.
 - For B.1, use `--base 363c679 --cumulative-base e311144 --name milestone-b1`; extract the ZIP and run `npm.cmd run review:verify -- <extracted-directory>`.
 - For C, use `--base b81b0bb --cumulative-base e311144 --name milestone-c`; extract the ZIP and run `npm.cmd run review:verify -- <extracted-directory>`.
+- For the `0.6.1-alpha` maintenance diff, use `--base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1`; extract the ZIP and run `npm.cmd run review:verify -- <extracted-directory>`.
 - Include current source, public assets, docs, tests, configs, lockfile, `dist/`, stage diff, and necessary hashes/evidence.
 - Exclude `.git`, `node_modules`, browser/Gradle/npm caches, temporary output, duplicate large baselines, private data, and secrets.
 - Keep the APK separate when milestone C produces one.

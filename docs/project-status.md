@@ -1,6 +1,6 @@
 # StudyHTML Project Status
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Current Facts
 
@@ -8,11 +8,11 @@ Last updated: 2026-12-10
 | --- | --- |
 | Product | StudyHTML local-first HTML notebook reader |
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
-| Android alpha | `0.6.0-alpha`, version code `1` |
-| Current branch | `main` |
+| Android alpha | `0.6.1-alpha` maintenance candidate, version code `2`; accepted `0.6.0-alpha` remains code `1` |
+| Current branch | `codex/maintenance-0.6.1`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
 | v0.5.2 baseline | `cdba316` |
 | Milestone A commit | `e311144` |
-| Current phase | Daily use and maintenance; development frozen; no new milestone authorized |
+| Current phase | Scoped `0.6.1-alpha` confirmation-dialog maintenance; stop after delivery for independent review and MatePad covering-install acceptance |
 | Milestone C independent review | ChatGPT conditional pass for source and APK |
 | Milestone D acceptance | Conditional pass for personal daily trial on 2026-12-10; 16/17 items complete, one accepted experience limitation |
 | Accepted APK source commit | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
@@ -29,6 +29,7 @@ Last updated: 2026-12-10
 | Android package / version | `com.studyhtml.app` / `0.6.0-alpha`, final version code `1` |
 | Android local origin | `https://appassets.androidplatform.net/assets/www/index.html` |
 | Android signing certificate SHA-256 | `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380` |
+| GitHub private repository | `https://github.com/Fzzywm/StudyHTML`; no maintenance push authorized |
 
 ## Completed And Verified
 
@@ -70,9 +71,18 @@ Last updated: 2026-12-10
 - Broader pressure-curve, palm-rejection, failure-rollback, review-workflow, revision, and long-document stress cases outside the 17-item milestone-D checklist remain unverified.
 - Emulator QA used version codes `1` through `5`; delivered code remains `1`.
 
+## Maintenance 0.6.1 Automated Verification
+
+- Replaced all business `window.confirm` calls with a trusted React `ConfirmDialog`; no `WebChromeClient` or global JavaScript popup permission was added.
+- Added snapshot revalidation, busy locks, visible retryable errors, current-version protection, pending-write draining, active-input cancellation, and persisted-first body clearing.
+- Added Android back coordination and four native regressions. Final sequential results: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
+- During E2E stabilization, the new note-clearing test initially read tablet drawer coordinates before animation completion and later used the wrong close control for desktop. The test now waits for drawer animation and uses the actual drawer-close or sidebar-toggle path; four focused desktop/tablet repeats passed before the final full run.
+- An earlier parallel Gradle/Vitest run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No application change was made for that timing fluctuation.
+- Signed APK build, certificate comparison, emulator covering update, delete/restart persistence, and MatePad acceptance are tracked separately below and in the final delivery report.
+
 ## Archive And Freeze
 
-Milestones C and D are closed for this development cycle with conditional independent review and conditional personal-device acceptance. This archive changes documentation only. It does not modify the accepted APK, signing certificate, ignored sidecar, or review package, and it does not rerun tests, builds, signing, installation, or review-package generation.
+Milestones C and D are closed for this development cycle with conditional independent review and conditional personal-device acceptance. The 2026-12-10 documentation archive did not modify the accepted APK, signing certificate, ignored sidecar, or review package. The separately authorized `0.6.1-alpha` maintenance task does not rewrite that history or overwrite the accepted artifacts.
 
 ## Not Yet Completed Or Verified
 
@@ -87,6 +97,7 @@ Milestones C and D are closed for this development cycle with conditional indepe
 - B.1 verification results are recorded in `docs/test-report.md`. The prior B review ZIP omitted `src/storage/db.ts` and `db.test.ts`; it is historical evidence, not a complete current package.
 - The C ZIP was generated with `--base b81b0bb --cumulative-base e311144 --name milestone-c` and verified after extraction. It includes `dist/`; the APK stays separate from the ZIP.
 - The exact delivered APK SHA-256 and accepted source HEAD remain recorded in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar, not in tracked documentation or build-identity inputs.
+- The `0.6.1-alpha` candidate records its exact APK SHA-256, source HEAD, and build identity only in the ignored `artifacts/android/StudyHTML-0.6.1-alpha.json` sidecar.
 
 ## Known Limits And Blockers
 
@@ -101,12 +112,12 @@ Milestones C and D are closed for this development cycle with conditional indepe
 
 ## Allowed Next Task
 
-No new task is authorized. Wait for the user to report an actual usage problem and explicitly authorize a scoped maintenance task. Do not automatically start a new milestone or repeat completed review, build, or acceptance work.
+The `0.6.1-alpha` task is authorized only through signed delivery, emulator evidence, and the minimal review package. After delivery, no new task is authorized: wait for ChatGPT independent review and user MatePad covering-install acceptance. Do not automatically start a new milestone or repeat completed review, build, or acceptance work.
 
 ## Latest User Product Direction
 
 - Final product must be independently installable, fully offline, and not depend on Netlify or another external site.
 - Do not rewrite currently working modules because of historical Chrome 81 failures.
 - Preserve Web/PWA and Android as one shared core with a narrow platform adapter.
-- Use the accepted `0.6.0-alpha` APK for personal review and daily use while development remains frozen.
+- Keep the accepted `0.6.0-alpha` APK and evidence unchanged; use `0.6.1-alpha` only after the user completes covering-install acceptance.
 - Use Chinese for all subsequent communication and delivery reports.

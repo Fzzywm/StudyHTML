@@ -54,6 +54,7 @@ import { runtimeSource } from '../runtime/runtime-source';
 import type { HistoryRollback } from '../runtime/handwriting-core.js';
 import { HandwritingToolbar } from './HandwritingToolbar';
 import { NoteCanvas, type NoteCanvasHandle } from './NoteCanvas';
+import { ConfirmDialog } from './ConfirmDialog';
 import { collectOuterLayout } from '../diagnostics/layout';
 import type { DiagnosticsRecorder, RuntimeDiagnosticsPayload } from '../diagnostics/recorder';
 
@@ -98,6 +99,15 @@ export interface ReaderPageHandle {
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 type HistoryState = { canUndo: boolean; canRedo: boolean };
+type PendingClear = {
+  documentId: string;
+  revisionId: string;
+  documentTitle: string;
+  surface: AnnotationSurface;
+  notePageId?: string;
+  notePageTitle?: string;
+  strokeIds: string[];
+};
 
 const inboundTypes: ProtocolType[] = [
   'READY',
@@ -256,6 +266,10 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   const [notesOpen, setNotesOpen] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
   const [wideLayout, setWideLayout] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
   const [collapsedTocIds, setCollapsedTocIds] = useState<Set<string>>(() => new Set());
+  const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+  const clearBusyRef = useRef(false);
 
   diagnostics?.count('reader-react-render');
 
@@ -526,11 +540,11 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   const deleteBodyStrokes = useCallback((ids: string[], rollback?: HistoryRollback) => {
     const known = new Set(bodyStrokesRef.current.map((stroke) => stroke.id));
     const valid = [...new Set(ids)].filter((id) => known.has(id));
-    if (!valid.length) return;
+    if (!valid.length) return Promise.resolve(false);
     const mutation = beginStrokeMutation(valid);
     const next = bodyStrokesRef.current.filter((stroke) => !valid.includes(stroke.id));
     bodyStrokesRef.current = next;
-    void performWrite(() => onStrokesDelete(valid, document.id, revision.id, 'body')).then((saved) => {
+    return performWrite(() => onStrokesDelete(valid, document.id, revision.id, 'body')).then((saved) => {
       if (saved) {
         const persistedIds = new Set(valid.filter((id) => recordPersistedStrokeVersion(id, mutation)));
         persistedBodyStrokesRef.current = persistedBodyStrokesRef.current.filter((stroke) => !persistedIds.has(stroke.id));
@@ -550,6 +564,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           });
         }
       }
+      return saved;
     });
   }, [beginStrokeMutation, currentStrokeIds, document.id, onStrokesDelete, performWrite, postToRuntime, recordPersistedStrokeVersion, revision.id, rollbackBodyStrokes]);
 
@@ -1009,10 +1024,103 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     else noteCanvasRef.current?.redo();
   }
 
-  function handleClear() {
-    if (!window.confirm('清空当前表面的全部批注？此操作可以通过撤销恢复。')) return;
-    if (surface === 'body') postToRuntime('CLEAR');
-    else noteCanvasRef.current?.clear();
+  function currentSurfaceStrokeIds(target: PendingClear): string[] {
+    if (target.surface === 'body') return bodyStrokesRef.current.map((stroke) => stroke.id);
+    return noteStrokesRef.current
+      .filter((stroke) => stroke.notePageId === target.notePageId)
+      .map((stroke) => stroke.id);
+  }
+
+  function requestClear() {
+    if (pendingClear || clearBusyRef.current) return;
+    const notePage = surface === 'note'
+      ? notePages.find((page) => page.id === activeNotePageId)
+      : undefined;
+    if (surface === 'note' && !notePage) return;
+    const target: PendingClear = {
+      documentId: document.id,
+      revisionId: revision.id,
+      documentTitle: document.title,
+      surface,
+      notePageId: surface === 'note' ? activeNotePageId : undefined,
+      notePageTitle: notePage?.title,
+      strokeIds: [],
+    };
+    target.strokeIds = currentSurfaceStrokeIds(target);
+    setClearError(null);
+    setPendingClear(target);
+  }
+
+  function validateClearTarget(target: PendingClear): string | null {
+    if (target.documentId !== document.id || target.revisionId !== revision.id) {
+      return '文档或版本已切换，未执行清空。';
+    }
+    if (target.surface !== surface) return '批注表面已切换，未执行清空。';
+    if (target.surface === 'note') {
+      if (!activeNotePageId || target.notePageId !== activeNotePageId) return '笔记页已切换，未执行清空。';
+      if (!notePages.some((page) => page.id === target.notePageId)) return '目标笔记页已不存在，未执行清空。';
+    }
+    const currentIds = currentSurfaceStrokeIds(target);
+    if (
+      currentIds.length !== target.strokeIds.length ||
+      currentIds.some((id, index) => id !== target.strokeIds[index])
+    ) {
+      return '批注状态已变化，请重新确认。';
+    }
+    return null;
+  }
+
+  async function flushBeforeClear(): Promise<boolean> {
+    const failuresBefore = { ...writeFailuresRef.current };
+    await flushProgress(false);
+    const hasNewFailure = (Object.keys(failuresBefore) as Array<keyof typeof failuresBefore>)
+      .some((kind) => writeFailuresRef.current[kind] > failuresBefore[kind]);
+    return pendingWritesRef.current === 0 && !hasNewFailure;
+  }
+
+  async function confirmClear() {
+    if (!pendingClear || clearBusyRef.current) return;
+    const target = pendingClear;
+    const validationError = validateClearTarget(target);
+    if (validationError) {
+      setClearError(validationError);
+      return;
+    }
+    clearBusyRef.current = true;
+    setClearBusy(true);
+    setClearError(null);
+    try {
+      if (target.surface === 'body') {
+        if (!readyRef.current || !portRef.current) throw new Error('正文仍在载入或通信不可用，请稍后重试。');
+        postToRuntime('CANCEL_ACTIVE_INPUT');
+      } else {
+        noteCanvasRef.current?.cancelActiveInput();
+      }
+      const flushed = await flushBeforeClear();
+      if (!flushed) throw new Error('保存尚未完成，已取消清空。请解决保存错误后重试。');
+      const settledValidationError = validateClearTarget(target);
+      if (settledValidationError) {
+        setClearError(settledValidationError);
+        return;
+      }
+      if (target.surface === 'body') {
+        const saved = target.strokeIds.length
+          ? await deleteBodyStrokes(target.strokeIds)
+          : true;
+        if (!saved) throw new Error('清空正文批注失败，请重试。');
+        postToRuntime('CLEAR', { persisted: true });
+      } else {
+        noteCanvasRef.current?.clear();
+        const noteFlushed = await flushBeforeClear();
+        if (!noteFlushed) throw new Error('清空笔记批注失败，请重试。');
+      }
+      setPendingClear(null);
+    } catch (reason) {
+      setClearError(reason instanceof Error ? reason.message : '清空批注失败，请重试。');
+    } finally {
+      clearBusyRef.current = false;
+      setClearBusy(false);
+    }
   }
 
   function navigateTo(id: string) {
@@ -1177,8 +1285,25 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
         onSurfaceChange={handleSurfaceChange}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onClear={handleClear}
+        onClear={requestClear}
       />
+
+      {pendingClear && (
+        <ConfirmDialog
+          title={pendingClear.surface === 'body' ? '清空正文批注' : '清空笔记批注'}
+          description={`将清空“${pendingClear.documentTitle}”的${pendingClear.surface === 'body' ? '正文表面' : `笔记页“${pendingClear.notePageTitle || ''}”`}全部 ${pendingClear.strokeIds.length} 条批注。此操作可以通过撤销恢复。`}
+          confirmLabel="确认清空"
+          busyLabel="正在清空…"
+          busy={clearBusy}
+          error={clearError}
+          onConfirm={confirmClear}
+          onCancel={() => {
+            if (clearBusyRef.current) return;
+            setPendingClear(null);
+            setClearError(null);
+          }}
+        />
+      )}
 
       {pwaNotice}
 

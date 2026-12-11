@@ -4,7 +4,9 @@
 
 第五阶段在前四阶段稳定链路上增加 Web App Manifest、Service Worker、应用外壳与哈希资源缓存、确认式更新、离线状态和平板安全区/触控布局。本阶段继续复用隔离 iframe、适配器、手写运行时和事务存储，不引入账户、云服务、在线 AI、ArkTS、PDF 或 ZIP 教材格式。
 
-当前 Web/PWA 候选为 `0.5.3-dev`，尚未正式发布；Android alpha 为 `0.6.0-alpha`，最终 version code 为 `1`。两者复用同一阅读器核心。Android 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），项目进入日常使用与维护阶段，开发冻结。Dexie 数据库版本仍为 `4`，本阶段没有修改数据库结构，也没有新增迁移。
+当前 Web/PWA 候选为 `0.5.3-dev`，尚未正式发布；Android 维护候选为 `0.6.1-alpha`，version code 为 `2`，已验收 `0.6.0-alpha` 保持 code `1`。两者复用同一阅读器核心。Android 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），当前仅执行用户明确授权的确认弹窗专项维护。Dexie 数据库版本仍为 `4`，本阶段没有修改数据库结构，也没有新增迁移。
+
+`0.6.1-alpha` 新增可信 React `ConfirmDialog`，用于资料删除、非当前版本删除、正文批注清空和独立笔记当前页批注清空。确认前保存目标快照，确认时重新校验资料、版本、表面、笔记页和笔迹集合；清空前排空待保存写入并取消活动输入。正文清空先完成数据库删除，再通知 iframe 清除运行时历史，避免残留保存回写。Android 壳通过 `OnBackPressedDispatcher` 向可信顶层页面派发可取消的 `studyhtml:back`，不配置 `WebChromeClient`，也不放开教材 JavaScript 弹窗。
 
 ## Component Boundaries
 
@@ -102,7 +104,7 @@ Android 使用 `WebMessageListenerCompat`，不使用 `addJavascriptInterface`�
 
 子框架、不透明来源、非预期导航、重定向、畸形消息、未知操作和超限消息均被拒绝。AndroidX WebKit 安全消息不可用时 Activity 显示致命兼容性错误，不降级到不安全桥接。Manifest 不申请 INTERNET 权限，禁用明文流量、WebView file/content 访问和非本地网络请求。导入 HTML 不能通过可信主页面转发间接取得原生权限。
 
-固定应用身份为 `com.studyhtml.app`、`0.6.0-alpha`、version code `1`；签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`。签名私钥和密码只保存在被忽略的本地文件中，不进入 Git、APK 或审查 ZIP。
+已验收应用身份为 `com.studyhtml.app`、`0.6.0-alpha`、version code `1`；`0.6.1-alpha` 维护候选使用 version code `2`，保持同一 applicationId、本地 origin 和签名证书。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`。签名私钥和密码只保存在被忽略的本地文件中，不进入 Git、APK 或审查 ZIP。
 
 ## Document Copy And CSP
 
@@ -321,4 +323,4 @@ PWA 仍有两项 Web 正式发布前待办：network-first 导航可能在新资
 
 里程碑 C 已实现并验证 Android alpha：自动化检查、签名 APK 校验、干净模拟器离线安装、合成备份恢复、SAF 导出、手写笔迹持久化和同签名覆盖更新均已完成；生命周期与 SAF hardening 提交 `10c32f5` 通过 Vitest 237/237 和 Kotlin 原生测试 23/23。整分支复审修复又覆盖统一原生传输生命周期、选择器异常清理、增量 SHA-256、有界 UTF-8 导出和 Android 备份去重，验证达到 Vitest 245/245、Kotlin 25/25。最终签名模拟器 QA 在 `991bf0c` 恢复 17 项且 0 冲突，导出 2 条笔迹且 ID 稳定，Home 后 434 ms 进入 `STOPPED`，强制停止冷启动后笔迹仍可见。ChatGPT 独立源码/APK 审查已返回有条件通过。2026-12-10 的里程碑 D MatePad 验收完成 17 项中的 16 项，用户接受初始加载及正文书写偶发轻微卡顿，整体有条件通过个人日常试用；这不等于公开稳定版发布验收。
 
-已验收 APK 源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`。后续文档归档提交与构建提交明确区分，不修改 APK、签名、sidecar 或审查包。项目当前开发冻结，仅在用户报告实际使用问题并明确授权后开展专项维护。未验证事项包括 MatePad 实际覆盖安装与长期使用、picker/parse 专项与极限大文件、生命周期失败确认及五秒兜底风险，以及 Web/PWA 缓存隔离与更新时序。PDF、多资源 ZIP 教材导入、便携式 HTML/ZIP 导出、云同步和 HarmonyOS NEXT 原生实现仍不在当前授权范围。PWA 的 HTTPS 部署契约见 `docs/deployment.md`，Android 构建与验收见 `docs/android-build.md`、`docs/android-acceptance.md`。
+已验收 APK 源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`。后续文档归档提交与构建提交明确区分，不修改历史 APK、签名、sidecar 或审查包。当前仅执行用户明确授权的 `0.6.1-alpha` 确认弹窗专项维护，交付后停止并等待独立审查与 MatePad 覆盖安装验收。未验证事项包括 MatePad 实际覆盖安装与长期使用、picker/parse 专项与极限大文件、生命周期失败确认及五秒兜底风险，以及 Web/PWA 缓存隔离与更新时序。PDF、多资源 ZIP 教材导入、便携式 HTML/ZIP 导出、云同步和 HarmonyOS NEXT 原生实现仍不在当前授权范围。PWA 的 HTTPS 部署契约见 `docs/deployment.md`，Android 构建与验收见 `docs/android-build.md`、`docs/android-acceptance.md`。

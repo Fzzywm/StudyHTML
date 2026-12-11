@@ -4,7 +4,9 @@ param(
     [string]$ApkPath,
     [string]$MetadataPath,
     [Parameter(Mandatory = $true)]
-    [string]$ExpectedCertificateSha256
+    [string]$ExpectedCertificateSha256,
+    [string]$ExpectedVersionName = '0.6.1-alpha',
+    [int]$ExpectedVersionCode = 2
 )
 
 $ErrorActionPreference = 'Stop'
@@ -105,11 +107,11 @@ try {
     if ($packageName -ne 'com.studyhtml.app') {
         throw "Unexpected package name: $packageName"
     }
-    if ($versionName -ne '0.6.0-alpha') {
+    if ($versionName -ne $ExpectedVersionName) {
         throw "Unexpected version name: $versionName"
     }
-    if ($versionCode -le 0) {
-        throw "Invalid version code: $versionCode"
+    if ($versionCode -ne $ExpectedVersionCode) {
+        throw "Unexpected version code: $versionCode; expected $ExpectedVersionCode"
     }
     if (Test-DebuggableBadging -Badging $badging) {
         throw 'APK must not be application-debuggable.'
