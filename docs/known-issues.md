@@ -222,7 +222,7 @@ Last updated: 2026-12-11
 - Priority: P2 acceptance gap.
 - Module: Delivered Android APK update and daily-use behavior.
 - Symptom: The accepted `versionCode=1` APK and the new `0.6.1-alpha` `versionCode=2` candidate have not received physical MatePad covering-install or long-term-use validation.
-- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows, not a physical covering update or long-term soak. The `0.6.1-alpha` emulator update is separate evidence and does not replace MatePad acceptance.
+- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows, not a physical covering update or long-term soak. The `0.6.1-alpha` code `2` emulator covering installation returned `Success`, launched normally, and preserved identical synthetic backup counts and stable identities. This does not replace MatePad acceptance.
 - Current judgment: Do not mark these items passed. Any future update must preserve the package and signing identity and use a higher version code.
 - Status: Open and deferred under the development freeze.
 - Planned version: None assigned.
@@ -234,5 +234,5 @@ Last updated: 2026-12-11
 - Symptom: Tapping delete or clear actions appeared to do nothing because Android WebView suppresses JavaScript `confirm` when no `WebChromeClient` is configured.
 - Evidence: Source inspection found three business `window.confirm` calls and no `WebChromeClient`; Android documentation states that `confirm` is suppressed and immediately returns false in that configuration.
 - Current judgment: Use a trusted React dialog with explicit target/scope, cancellation paths, busy locking, snapshot revalidation, visible errors, and retry. Do not auto-accept dialogs or enable popups for imported HTML.
-- Status: Implemented in the `0.6.1-alpha` maintenance candidate with focused unit/browser coverage. Independent ChatGPT review and MatePad covering-install acceptance remain pending.
+- Status: Implemented and signed in the `0.6.1-alpha` maintenance candidate with focused unit/browser coverage, emulator smoke evidence, and retained deletion/body-clear observations. Independent ChatGPT review and MatePad covering-install acceptance remain pending.
 - Planned version: `0.6.1-alpha`, version code `2`.

@@ -141,6 +141,7 @@ Playwright uses the production `dist/` preview. Build before browser tests.
 - The medical import timeout did not reproduce in the diagnostic package; root cause remains unconfirmed and no fix is claimed.
 - PWA navigation cache isolation and update activation timing/timeout remain Web release blockers, not milestone-C APK blockers.
 - The `0.6.1-alpha` maintenance change replaces all business `window.confirm` calls with a trusted React confirmation dialog, adds Android back-event handling for that dialog, revalidates deletion/clear snapshots, drains pending writes before clearing, and preserves undo for annotation clearing. Independent ChatGPT review and MatePad covering-install acceptance remain pending until separately completed.
+- The `0.6.1-alpha` APK source is `595ac8eb594977d9544d0fd80da4a4fd02502a0a`, build identity `595ac8e-03d4e6a6e35d`, version code `2`. Signed verification, emulator smoke, and the 191-file review-package extraction check are complete; remaining manual interaction acceptance is assigned to MatePad.
 
 ## 12. Review Package Rules
 
@@ -162,6 +163,13 @@ Playwright uses the production `dist/` preview. Build before browser tests.
 - Assign explicit file ownership before parallel writes. Use separate Git worktrees when concurrent writes could conflict.
 - Use targeted tests during development, then run full acceptance after integration when the authorized task requires it.
 - Avoid duplicate builds, dependency installation, cache cleaning, and repetitive reviews without a new reason.
+- Prefer automated tests and structured assertions over AI-driven step-by-step UI operation.
+- Use emulators primarily for low-cost ADB, logcat, installation, launch, and batch-script smoke checks.
+- Use screenshots only for necessary visual evidence or a specific defect investigation.
+- Do not start screenshot, analysis, or click loops without an explicit exit condition.
+- When a real device is available and the user is willing, assign subjective experience and manual interaction acceptance to the user.
+- Keep automated tests, emulator smoke checks, and user physical-device acceptance distinct; do not repeat the same manual flow across all three.
+- Efficiency improvements must never fabricate results or ignore explicit data-safety issues.
 - Record available actual elapsed time, parallel execution, and reasons for rework in the task report.
 - Internal review cannot replace ChatGPT external independent review.
 - All subsequent communication and delivery reports must use Chinese.

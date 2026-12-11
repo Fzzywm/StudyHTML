@@ -21,6 +21,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Lifecycle/SAF hardening source commit: `10c32f593313c2b63f60e4104950943d057573ae`; final artifact source HEAD and APK hash are recorded in the ignored sidecar.
 - Accepted APK source commit: `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`; accepted build identity: `d2b6a99-43da4d445027`. The documentation archive commit is intentionally distinct.
 - Whole-branch review fixes cover native transfer lifecycle guarding, picker startup failure cleanup, incremental SHA-256, bounded UTF-8 export, Android backup Blob removal, and id-less security-error filtering.
+- `0.6.1-alpha` APK source commit: `595ac8eb594977d9544d0fd80da4a4fd02502a0a`; build identity: `595ac8e-03d4e6a6e35d`. Later documentation closeout commits do not change the APK source or build identity.
 - The final delivery report must confirm the observed worktree status. No push, merge, PR, deployment, destructive reset, or baseline deletion is authorized.
 
 ## 3. Main Changes
@@ -55,7 +56,9 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 - Windows/PowerShell, Node.js 24.21.0, Vitest/jsdom/fake-indexeddb, Playwright desktop and tablet-touch Chromium.
 - Verification on the review-fix source: `npm.cmd run typecheck` passed; `npm.cmd run test` 245/245 in 28 files; `npm.cmd run test:review` 10/10; `npm.cmd run test:e2e -- --reporter=line` 137 passed with 1 intentional skip; Kotlin native tests 25/25 after `--rerun-tasks`; `npm.cmd run build` passed with the existing large-chunk warning; `git diff --check` passed.
-- Final `0.6.1-alpha` sequential automated verification: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed. Signed build and emulator results are recorded separately after completion.
+- Final `0.6.1-alpha` sequential automated verification: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
+- The signed `0.6.1-alpha` code `2` APK passed package/version, non-debuggable, permission, certificate, zipalign, and asset verification. Old and new certificate fingerprints match. MuMu covering installation returned `Success`; code `2` launched; no `com.studyhtml.app` crash entry was present; pre/post-update synthetic backups had identical counts and stable identities.
+- The user then limited emulator work to smoke checks. Retained manual observations are recorded in `docs/android-acceptance.md`; remaining manual flows are explicitly pending MatePad acceptance.
 - Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
 - ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
 - Milestone D physical acceptance on 2026-12-10 used Huawei MatePad, HarmonyOS 4.2.0, and Huawei Stylus. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. Verified flows include first offline launch, medical import, seven interactions, formulas, sidebar layout, independent notes, rotation, stroke persistence, force-stop recovery, JSON import/export, and PWA-backup migration.
@@ -83,11 +86,11 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - MatePad covering installation and long-term daily use remain unverified.
 - The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
 - PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
-- ChatGPT independent review of `0.6.1-alpha` and user MatePad covering-install acceptance remain pending. Emulator evidence does not replace either gate.
+- ChatGPT independent review of `0.6.1-alpha` and user MatePad covering-install acceptance remain pending. Emulator smoke and retained observations do not replace either gate.
 
 ## 7. Read First In A New Session
 
-`AGENTS.md`, `docs/project-status.md`, this file, `docs/roadmap.md`, `docs/architecture.md`, `docs/known-issues.md`, `docs/test-report.md`, `docs/android-acceptance.md`, and relevant ADRs in `docs/decisions/`. Then inspect actual source and Git state.
+`AGENTS.md`, `docs/project-status.md`, this file, `docs/roadmap.md`, `docs/architecture.md`, `docs/known-issues.md`, `docs/test-report.md`, `docs/android-acceptance.md`, `docs/maintenance-0.6.1-matepad-checklist.md`, and relevant ADRs in `docs/decisions/`. Then inspect actual source and Git state.
 
 ## 8. Next Milestone Boundary
 
@@ -125,8 +128,10 @@ npm.cmd run review:verify -- review-artifacts\extracted\maintenance-0.6.1
 
 Expected ZIP: `review-artifacts/StudyHTML-0.6.1-alpha-maintenance-0.6.1-review.zip`. The APK and sanitized emulator evidence are delivered separately; signing material, private textbooks, private data, and diagnostic raw files are excluded.
 
+The `0.6.1-alpha` package was generated from `595ac8e` and extract-verified with 191 files and 190 SHA-256 entries; build identity `595ac8e-03d4e6a6e35d`. It must not be regenerated from a later documentation-only commit.
+
 ## 12. Suggested Next Session Prompt
 
 ```text
-请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 的历史验收保持有效；0.6.1-alpha 是针对 Android WebView 抑制 window.confirm 的专项维护候选，version code 为 2。当前任务在交付后停止，等待 ChatGPT 独立审查和用户 MatePad 覆盖安装验收。不要自动开启新里程碑，不要推送 GitHub、合并远程 main、公开仓库、发布 Release 或修改历史验收产物；所有沟通和交付报告使用中文。
+请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md、docs/maintenance-0.6.1-matepad-checklist.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 的历史验收保持有效；0.6.1-alpha 是针对 Android WebView 抑制 window.confirm 的专项维护候选，version code 为 2。当前任务在交付后停止，等待 ChatGPT 独立审查和用户 MatePad 覆盖安装验收。不要自动开启新里程碑，不要推送 GitHub、合并远程 main、公开仓库、发布 Release 或修改历史验收产物；所有沟通和交付报告使用中文。
 ```

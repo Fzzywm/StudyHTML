@@ -12,6 +12,8 @@
 - 远程名称为 `origin`，`main` 已推送并验证，托管 HEAD 为 `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7`。
 - 标签 `baseline/0.6.0-alpha` 已指向隐私清理基线 `823e9ac80be16d21841a3fe3102be2803e8dbfa3`，不是原始 APK 构建提交或发布标签。
 - 当前 `0.6.1-alpha` 专项维护在本地分支 `codex/maintenance-0.6.1` 进行；本轮未获推送授权，不推送该分支、不合并远程 `main`、不发布 Release。
+- 本地维护源码提交为 `595ac8eb594977d9544d0fd80da4a4fd02502a0a`，构建标识为 `595ac8e-03d4e6a6e35d`；后续文档提交与 APK 源码提交保持区分。
+- 最小审查包已在本地生成并解包校验通过，包含 191 个文件和 190 条 SHA-256 记录；未推送 GitHub。
 - 仓库可见性保持 `Private`，未启用 Pages、CI/CD 或外部部署。
 
 ## 原始验收基线

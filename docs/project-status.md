@@ -10,6 +10,8 @@ Last updated: 2026-12-11
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
 | Android alpha | `0.6.1-alpha` maintenance candidate, version code `2`; accepted `0.6.0-alpha` remains code `1` |
 | Current branch | `codex/maintenance-0.6.1`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
+| Maintenance APK source | `595ac8eb594977d9544d0fd80da4a4fd02502a0a` |
+| Maintenance build identity | `595ac8e-03d4e6a6e35d` |
 | v0.5.2 baseline | `cdba316` |
 | Milestone A commit | `e311144` |
 | Current phase | Scoped `0.6.1-alpha` confirmation-dialog maintenance; stop after delivery for independent review and MatePad covering-install acceptance |
@@ -62,6 +64,8 @@ Last updated: 2026-12-11
 - A same-source, same-key `versionCode=2` covering update installed with `adb install -r`; document, revision, stroke, progress, anchor, `scrollY`, and `ratio` identities remained unchanged, and the post-update SAF backup counts matched the pre-update backup.
 - MuMu Android 12/API 32 with WebView `110.0.5481.154.1` exercised the unchanged medical textbook: all seven interactions ran, MathJax reported 449 containers and 0 errors, one 33-point stylus body stroke survived library return and reopen, and a SAF backup contained the document, revision, anchors, stroke, 59 note pages, progress, and settings.
 - The `991bf0c` milestone-C review ZIP verified after extraction with 208 files and 207 SHA-256 entries, build identity `991bf0c-43da4d445027`. The accepted package was subsequently generated from `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`; its manifest records the accepted HEAD and build identity.
+- The `0.6.1-alpha` signed APK passed package/version, certificate, permission, alignment, and asset verification. The old and new certificates match; the accepted code `1` APK was not overwritten. Covering installation on MuMu returned `Success`, code `2` launched, and pre/post-update synthetic backups retained identical counts and stable identities.
+- The `0.6.1-alpha` minimal review ZIP was generated from `595ac8e` and verified after extraction: 191 files, 190 SHA-256 entries, build identity `595ac8e-03d4e6a6e35d`. No push, remote-main merge, public release, or Release publication occurred.
 
 ## Completed But Not Physically Verified
 
@@ -78,7 +82,7 @@ Last updated: 2026-12-11
 - Added Android back coordination and four native regressions. Final sequential results: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
 - During E2E stabilization, the new note-clearing test initially read tablet drawer coordinates before animation completion and later used the wrong close control for desktop. The test now waits for drawer animation and uses the actual drawer-close or sidebar-toggle path; four focused desktop/tablet repeats passed before the final full run.
 - An earlier parallel Gradle/Vitest run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No application change was made for that timing fluctuation.
-- Signed APK build, certificate comparison, emulator covering update, delete/restart persistence, and MatePad acceptance are tracked separately below and in the final delivery report.
+- Signed APK build, certificate comparison, emulator covering update, retained delete/restart evidence, and the minimal review package are complete. The user narrowed emulator acceptance to smoke checks; remaining manual interaction and physical covering-install items are pending MatePad acceptance and are not claimed as passed.
 
 ## Archive And Freeze
 
@@ -88,6 +92,7 @@ Milestones C and D are closed for this development cycle with conditional indepe
 
 - Public stable-release approval has not been granted.
 - MatePad covering installation and long-term use have not been verified.
+- MatePad acceptance of `0.6.1-alpha` confirmation/cancel/close/back behavior, independent-note clearing, undo/redo, visible failure retry, duplicate-click protection, and physical deletion persistence remains pending.
 - The accepted occasional loading/body-handwriting lag and the other recorded maintenance risks remain unresolved by design.
 - Full-text search, cloud sync, PDF export, multi-resource ZIP import/export, and HarmonyOS NEXT app.
 

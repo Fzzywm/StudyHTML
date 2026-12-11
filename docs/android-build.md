@@ -12,6 +12,8 @@ Final-candidate state: implementation, automated verification, signed `versionCo
 
 The project is in daily use and maintenance. The user explicitly authorized the scoped `0.6.1-alpha` confirmation-dialog fix on 2026-12-11. This candidate uses version code `2`, preserves the accepted `0.6.0-alpha` code `1` APK, and must not be pushed, merged, publicly released, or used to start another milestone.
 
+The `0.6.1-alpha` APK is built and verified from source commit `595ac8eb594977d9544d0fd80da4a4fd02502a0a`, build identity `595ac8e-03d4e6a6e35d`. The minimal review ZIP was generated from the same source and extract-verified with 191 files and 190 SHA-256 entries. MuMu covering installation and launch smoke checks passed; remaining manual interaction acceptance is assigned to MatePad.
+
 ## Fixed Identity
 
 | Item | Value |

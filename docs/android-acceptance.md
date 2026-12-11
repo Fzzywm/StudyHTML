@@ -10,9 +10,30 @@ This document records milestone-C Android evidence and milestone-D Huawei MatePa
 
 The `0.6.1-alpha` candidate uses version code `2`, package `com.studyhtml.app`, the original local HTTPS origin, and the same long-term certificate. It replaces suppressed JavaScript confirmations with trusted React dialogs and adds Android back handling. The accepted `0.6.0-alpha` code `1` APK remains unchanged.
 
-Required emulator evidence before delivery: install over code `1` with `adb install -r`; verify document, body stroke, note, review state, and reading progress preservation; exercise Android back cancellation, cancel/close, confirm, visible failure and retry, duplicate-click protection, deletion isolation, and deletion persistence after force-stop/restart. MatePad covering installation remains a separate user acceptance gate.
+Automated verification for this candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. The signed APK was built from source commit `595ac8eb594977d9544d0fd80da4a4fd02502a0a` with build identity `595ac8e-03d4e6a6e35d`; package, version code, certificate, permissions, alignment, and packaged assets passed `scripts/verify-apk.ps1`. The exact APK SHA-256 remains in the ignored sidecar.
 
-Automated verification for this candidate passed TypeScript, Vitest 256/256, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29, production build, and `git diff --check`. Signed APK and emulator observations are added after those gates complete.
+The user then narrowed emulator acceptance to low-cost smoke checks and assigned the remaining manual interaction flows to MatePad. No further screenshot or step-by-step UI loop was performed after that instruction.
+
+### Emulator Smoke And Retained Evidence
+
+- `adb install -r` installed `0.6.1-alpha` code `2` over the existing code `1` APP and returned `Success`.
+- The APP launched normally. The crash buffer contained no `com.studyhtml.app` crash entry; the only recorded fatal exception was an unrelated `UiAutomation` error.
+- Pre-update and post-update synthetic backups had identical stable data: 1 document, 1 revision, 5 anchors, 2 body strokes, 6 note pages, 1 reading-progress record, and 1 settings record.
+- Retained manual observations before the strategy change: Android back cancelled document deletion; the cancel button cancelled deletion; the current-version delete control remained disabled; old-revision deletion passed cancel and confirm; document deletion confirmed and refreshed the library; body clearing passed cancel, confirm, and undo; force-stop/cold launch kept the deleted document absent.
+- A post-delete backup still contained the untouched document, revision, 5 anchors, 2 body strokes, 6 note pages, progress, and settings. The deleted synthetic document and its revision were absent.
+- Local evidence is under ignored `artifacts/android/maintenance-0.6.1/`; it contains synthetic data only and is excluded from Git and the review ZIP.
+
+### MatePad Acceptance Still Required
+
+- Physical covering installation from `0.6.0-alpha` code `1` to `0.6.1-alpha` code `2` without uninstalling.
+- Preservation of existing documents, body strokes, independent notes, review state, and reading progress.
+- Document and non-current revision deletion, including confirmation, cancel, close, and Android back behavior.
+- Body and independent-note current-page clearing, including cancel, undo, and redo.
+- Visible deletion-failure feedback and retry, duplicate-click protection, and busy-state behavior.
+- Deletion persistence after force-stop/restart on the physical device.
+- Overall UI presentation and interaction experience on Huawei WebView.
+
+These items are pending user acceptance and are not claimed as passed by emulator or desktop tests.
 
 ## Milestone D MatePad Acceptance
 
