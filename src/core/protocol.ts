@@ -22,6 +22,7 @@ export type ProtocolType =
   | 'REDO'
   | 'CLEAR'
   | 'CANCEL_ACTIVE_INPUT'
+  | 'ACTIVE_INPUT_CANCELLED'
   | 'NAVIGATE'
   | 'RESTORE_PROGRESS'
   | 'REQUEST_PROGRESS'
@@ -320,6 +321,7 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
     case 'PREPARE_UPDATE':
     case 'CANCEL_UPDATE_PREPARATION':
     case 'CANCEL_ACTIVE_INPUT':
+    case 'ACTIVE_INPUT_CANCELLED':
       return payload === undefined;
     case 'UPDATE_PREPARED':
       return isRecord(payload) && typeof payload.activeInput === 'boolean';
@@ -366,8 +368,14 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
       return isRuntimeDiagnosticsPayload(payload);
     case 'UNDO':
     case 'REDO':
-    case 'CLEAR':
       return payload === undefined || isRecord(payload);
+    case 'CLEAR':
+      return (
+        isRecord(payload) &&
+        hasOnlyKeys(payload, ['persisted', 'strokeIds']) &&
+        payload.persisted === true &&
+        isStrokeIdArray(payload.strokeIds)
+      );
     default:
       return false;
   }

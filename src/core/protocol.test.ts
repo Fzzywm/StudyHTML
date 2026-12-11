@@ -96,6 +96,60 @@ describe('reader protocol', () => {
     ).toBe(false);
   });
 
+  it('accepts active-input cancellation only without a payload for the current protocol session', () => {
+    const sessionId = createSession();
+    const type = 'CANCEL_ACTIVE_INPUT' as never;
+
+    expect(isProtocolMessage(
+      { v: 1, sessionId, type },
+      sessionId,
+      [type],
+    )).toBe(true);
+    expect(isProtocolMessage(
+      { v: 1, sessionId, type, payload: {} },
+      sessionId,
+      [type],
+    )).toBe(false);
+    expect(isProtocolMessage(
+      { v: 2, sessionId, type },
+      sessionId,
+      [type],
+    )).toBe(false);
+    expect(isProtocolMessage(
+      { v: 1, sessionId: createSession(), type },
+      sessionId,
+      [type],
+    )).toBe(false);
+  });
+
+  it('accepts an active-input cancellation receipt only without a payload', () => {
+    const sessionId = createSession();
+    const type = 'ACTIVE_INPUT_CANCELLED' as never;
+
+    expect(isProtocolMessage({ v: 1, sessionId, type }, sessionId, [type])).toBe(true);
+    expect(isProtocolMessage({ v: 1, sessionId, type, payload: {} }, sessionId, [type])).toBe(false);
+    expect(isProtocolMessage({ v: 1, sessionId: createSession(), type }, sessionId, [type])).toBe(false);
+  });
+
+  it('requires clearing to name only persisted target stroke ids', () => {
+    const sessionId = createSession();
+    const type = 'CLEAR' as never;
+    const valid = (payload: unknown) => isProtocolMessage(
+      { v: 1, sessionId, type, payload },
+      sessionId,
+      [type],
+    );
+
+    expect(valid({ persisted: true, strokeIds: ['one', 'two'] })).toBe(true);
+    expect(valid({ persisted: true, strokeIds: [] })).toBe(true);
+    expect(valid(undefined)).toBe(false);
+    expect(valid({ persisted: true })).toBe(false);
+    expect(valid({ persisted: false, strokeIds: ['one'] })).toBe(false);
+    expect(valid({ persisted: true, strokeIds: [''] })).toBe(false);
+    expect(valid({ persisted: true, strokeIds: ['one'], extra: true })).toBe(false);
+    expect(valid({ persisted: true, strokeIds: Array.from({ length: 5001 }, (_, index) => `stroke-${index}`) })).toBe(false);
+  });
+
   it('validates update-preparation messages and active-input reporting', () => {
     const sessionId = createSession();
     const prepareType = 'PREPARE_UPDATE' as never;

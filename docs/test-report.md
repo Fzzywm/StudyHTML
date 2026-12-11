@@ -1,5 +1,14 @@
 # StudyHTML Test Report
 
+## Maintenance 0.6.1 Runtime Review Fix (2026-12-12)
+
+- Scope: close the single Important finding from ChatGPT's incremental review by accepting `CANCEL_ACTIVE_INPUT` in the actual runtime whitelist and making persisted body clearing target-only. No database schema, Android permission, iframe sandbox, CSP, native bridge, or unrelated maintenance code changed.
+- Test-first evidence: the new protocol, actual-runtime, and ReaderPage regressions failed before implementation. The runtime tests execute `runtimeSource` directly and observed rejected cancellation, malformed clear acceptance, full-history clearing, and loss of a concurrent draft.
+- Final focused verification on the revised source: TypeScript passed; Vitest 65/65 in 4 files; Playwright 2/2 for the body/note clearing test across desktop Chromium and tablet portrait; production build passed with the existing large-chunk warning. The browser test now also verifies cleared body strokes stay absent after reload and that undo/redo still works.
+- The full Vitest, full Playwright, review-script, and Kotlin suites were not rerun because the change is confined to the reader protocol/runtime and its focused tests. Earlier `595ac8e` results remain historical evidence for the previous candidate and are not presented as results for this revision.
+- The previous `595ac8e` APK and review ZIP must be retained. The revised `0.6.1-alpha` code `2` signed build and incremental review material are pending the final local build step.
+- Execution record: single agent; started `2026-12-11T23:59:41+08:00`. Work included one protocol-barrier design correction before the explicit cancellation receipt, plus focused test stabilization; no emulator UI traversal or full-suite repetition was performed.
+
 ## Maintenance 0.6.1 Confirmation Dialog Fix (2026-12-11)
 
 - Scope: replace suppressed JavaScript confirmations for document deletion, non-current revision deletion, body annotation clearing, and independent-note page clearing; add Android back handling; preserve transactions, cascade behavior, current-version protection, and undo.

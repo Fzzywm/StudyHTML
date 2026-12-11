@@ -408,10 +408,99 @@ describe('ReaderPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
     confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
     fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
     await waitFor(() => {
-      expect(runtimePort.postMessage).toHaveBeenCalledWith({ v: 1, sessionId, type: 'CLEAR', payload: { persisted: true } });
+      expect(runtimePort.postMessage).toHaveBeenCalledWith({
+        v: 1,
+        sessionId,
+        type: 'CLEAR',
+        payload: { persisted: true, strokeIds: [] },
+      });
       expect(screen.queryByRole('dialog', { name: '清空正文批注' })).not.toBeInTheDocument();
     });
+  });
+
+  it('waits for pending body writes before clearing and preserves strokes committed during deletion', async () => {
+    const now = new Date().toISOString();
+    const makeStroke = (id: string): Stroke => ({
+      id,
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'body',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'body-anchor-relative-v2',
+      points: [{ x: 0.2, y: 10, pressure: 0.5, anchor: 'h1', anchorX: 0.2, anchorOffsetY: 0.1 }],
+      createdAt: now,
+      updatedAt: now,
+    });
+    let resolveInitialWrite!: () => void;
+    let resolveDelete!: () => void;
+    let resolveConcurrentWrite!: () => void;
+    const initialWrite = new Promise<void>((resolve) => { resolveInitialWrite = resolve; });
+    const concurrentWrite = new Promise<void>((resolve) => { resolveConcurrentWrite = resolve; });
+    const deletion = new Promise<void>((resolve) => { resolveDelete = resolve; });
+    const commit = vi.fn()
+      .mockImplementationOnce(() => initialWrite)
+      .mockImplementationOnce(() => concurrentWrite);
+    const remove = vi.fn(() => deletion);
+    const runtimePort = installRuntimePort();
+    renderReader(null, { onStrokesCommit: commit, onStrokesDelete: remove });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', {
+      title: 'Reader fixture',
+      outline: [],
+      demos: [],
+      mathCount: 0,
+      canvasCount: 0,
+    }));
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'STROKES_COMMIT', {
+      strokes: [makeStroke('pending-body-stroke')],
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    const confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+
+    await waitFor(() => expect(runtimePort.postMessage).toHaveBeenCalledWith({
+      v: 1,
+      sessionId,
+      type: 'CANCEL_ACTIVE_INPUT',
+      payload: undefined,
+    }));
+    expect(remove).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveInitialWrite();
+      await initialWrite;
+    });
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(['pending-body-stroke'], 'doc', 'rev', 'body'));
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'STROKES_COMMIT', {
+      strokes: [makeStroke('concurrent-body-stroke')],
+    }));
+    expect(commit).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveDelete();
+      await deletion;
+    });
+    await waitFor(() => expect(runtimePort.postMessage).toHaveBeenCalledWith({
+      v: 1,
+      sessionId,
+      type: 'CLEAR',
+      payload: { persisted: true, strokeIds: ['pending-body-stroke'] },
+    }));
+
+    await act(async () => {
+      resolveConcurrentWrite();
+      await concurrentWrite;
+    });
+    expect(runtimePort.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({
+      type: 'SYNC_STROKES',
+      payload: expect.objectContaining({ affectedIds: ['concurrent-body-stroke'] }),
+    }));
   });
 
   it('confirms note-page clearing and preserves the existing undo path', async () => {
@@ -588,17 +677,19 @@ describe('ReaderPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
     let confirmation = screen.getByRole('dialog', { name: '清空正文批注' });
     fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
 
     expect(await within(confirmation).findByRole('alert')).toHaveTextContent('清空正文批注失败，请重试。');
     expect(runtimePort.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEAR' }));
     await waitFor(() => expect(within(confirmation).getByRole('button', { name: '确认清空' })).toBeEnabled());
     fireEvent.click(within(confirmation).getByRole('button', { name: '确认清空' }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(runtimePort.postMessage).toHaveBeenCalledWith({
       v: 1,
       sessionId,
       type: 'CLEAR',
-      payload: { persisted: true },
+      payload: { persisted: true, strokeIds: ['body-stroke'] },
     }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: '清空正文批注' })).not.toBeInTheDocument();
@@ -608,7 +699,7 @@ describe('ReaderPage', () => {
       v: 1,
       sessionId,
       type: 'CLEAR',
-      payload: { persisted: true },
+      payload: { persisted: true, strokeIds: ['body-stroke'] },
     });
   });
 

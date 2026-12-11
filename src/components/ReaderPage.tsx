@@ -119,6 +119,7 @@ const inboundTypes: ProtocolType[] = [
   'HISTORY_CHANGED',
   'DIAGNOSTICS_EVENT',
   'UPDATE_PREPARED',
+  'ACTIVE_INPUT_CANCELLED',
   'DOCUMENT_CONFIRMED',
   'ERROR',
 ];
@@ -229,6 +230,11 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   const progressRequestRef = useRef<{ resolve: () => void; timeout: number } | null>(null);
   const finalSavePreparationRef = useRef<{
     resolve: (activeInput: boolean) => void;
+    reject: (error: Error) => void;
+    timeout: number;
+  } | null>(null);
+  const activeInputCancellationRef = useRef<{
+    resolve: () => void;
     reject: (error: Error) => void;
     timeout: number;
   } | null>(null);
@@ -670,6 +676,14 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           preparation.resolve(Boolean(payload.activeInput));
           break;
         }
+        case 'ACTIVE_INPUT_CANCELLED': {
+          const cancellation = activeInputCancellationRef.current;
+          if (!cancellation) break;
+          window.clearTimeout(cancellation.timeout);
+          activeInputCancellationRef.current = null;
+          cancellation.resolve();
+          break;
+        }
         case 'DOCUMENT_CONFIRMED': {
           const confirmation = documentConfirmationRef.current;
           if (!confirmation || payload.challenge !== confirmation.challenge) break;
@@ -713,6 +727,11 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       window.clearTimeout(finalSavePreparationRef.current.timeout);
       finalSavePreparationRef.current.reject(new Error('文档通信已撤销，无法完成最终保存准备。'));
       finalSavePreparationRef.current = null;
+    }
+    if (activeInputCancellationRef.current) {
+      window.clearTimeout(activeInputCancellationRef.current.timeout);
+      activeInputCancellationRef.current.reject(new Error('文档通信已撤销，无法确认活动输入已取消。'));
+      activeInputCancellationRef.current = null;
     }
     if (portRef.current) portRef.current.onmessage = null;
     portRef.current?.close();
@@ -834,6 +853,11 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     () => () => {
       if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
       if (documentConfirmationRef.current) window.clearTimeout(documentConfirmationRef.current.timeout);
+      if (activeInputCancellationRef.current) {
+        window.clearTimeout(activeInputCancellationRef.current.timeout);
+        activeInputCancellationRef.current.reject(new Error('阅读器已关闭，无法确认活动输入已取消。'));
+        activeInputCancellationRef.current = null;
+      }
       portRef.current?.close();
       portRef.current = null;
       void flushProgress();
@@ -1078,6 +1102,20 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     return pendingWritesRef.current === 0 && !hasNewFailure;
   }
 
+  function cancelRuntimeActiveInput(): Promise<void> {
+    if (!readyRef.current || !portRef.current) {
+      return Promise.reject(new Error('正文仍在载入或通信不可用，请稍后重试。'));
+    }
+    return new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        activeInputCancellationRef.current = null;
+        reject(new Error('正文未确认活动输入已取消，请稍后重试。'));
+      }, 3000);
+      activeInputCancellationRef.current = { resolve, reject, timeout };
+      postToRuntime('CANCEL_ACTIVE_INPUT');
+    });
+  }
+
   async function confirmClear() {
     if (!pendingClear || clearBusyRef.current) return;
     const target = pendingClear;
@@ -1091,8 +1129,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     setClearError(null);
     try {
       if (target.surface === 'body') {
-        if (!readyRef.current || !portRef.current) throw new Error('正文仍在载入或通信不可用，请稍后重试。');
-        postToRuntime('CANCEL_ACTIVE_INPUT');
+        await cancelRuntimeActiveInput();
       } else {
         noteCanvasRef.current?.cancelActiveInput();
       }
@@ -1108,7 +1145,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           ? await deleteBodyStrokes(target.strokeIds)
           : true;
         if (!saved) throw new Error('清空正文批注失败，请重试。');
-        postToRuntime('CLEAR', { persisted: true });
+        postToRuntime('CLEAR', { persisted: true, strokeIds: target.strokeIds });
       } else {
         noteCanvasRef.current?.clear();
         const noteFlushed = await flushBeforeClear();

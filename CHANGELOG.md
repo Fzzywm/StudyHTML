@@ -7,6 +7,7 @@
 - Replaced all business `window.confirm` calls with a trusted React confirmation dialog so destructive actions work in Android WebView without enabling native JavaScript popups.
 - Added confirmation, cancellation, busy locking, visible errors, retry, and target snapshot revalidation for document deletion, non-current revision deletion, body annotation clearing, and independent-note page clearing.
 - Preserved current-version deletion protection, database transactions, cascade semantics, and annotation undo. Clearing now cancels active input and drains pending writes before deletion; body clearing persists deletion before clearing runtime history.
+- Fixed the runtime message whitelist so active-input cancellation is accepted, added an explicit cancellation receipt, and changed persisted body clearing to remove only the confirmed stroke IDs. Concurrent strokes and drafts are preserved, and malformed clear payloads are rejected.
 - Added Android back handling through `OnBackPressedDispatcher` and a cancelable `studyhtml:back` event. Back cancels an idle confirmation, is consumed while busy, and otherwise exits the APP.
 - Kept application ID `com.studyhtml.app`, the original local HTTPS origin, Dexie v4/nine tables, offline policy, sandbox/CSP, and the long-term signing certificate. Version code increases from delivered `1` to `2`.
 

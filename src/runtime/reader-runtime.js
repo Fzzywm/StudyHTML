@@ -157,7 +157,7 @@
       case 'RESTORE_PROGRESS':
         return isRecord(payload) && isFinite(payload.scrollY) && payload.scrollY >= 0 && isFinite(payload.ratio);
       case 'REQUEST_PROGRESS':
-        return payload === undefined;
+      case 'CANCEL_ACTIVE_INPUT':
       case 'PREPARE_UPDATE':
       case 'CANCEL_UPDATE_PREPARATION':
         return payload === undefined;
@@ -166,8 +166,13 @@
           typeof payload.challenge === 'string' && /^[a-z0-9-]{12,64}$/i.test(payload.challenge);
       case 'UNDO':
       case 'REDO':
-      case 'CLEAR':
         return payload === undefined || isRecord(payload);
+      case 'CLEAR':
+        return isRecord(payload) &&
+          Object.keys(payload).every(function (key) { return key === 'persisted' || key === 'strokeIds'; }) &&
+          payload.persisted === true &&
+          Array.isArray(payload.strokeIds) && payload.strokeIds.length <= 5000 &&
+          payload.strokeIds.every(function (id) { return typeof id === 'string' && id.length > 0; });
       default:
         return false;
     }
@@ -1254,21 +1259,15 @@
         break;
       }
       case 'CLEAR': {
-        cancelActiveInput();
-        var removed = history.clear();
+        history.removeMany(payload.strokeIds);
         syncStrokes();
-        if (removed.length && payload.persisted !== true) {
-          post('STROKES_DELETE', {
-            ids: removed.map(function (stroke) { return stroke.id; }),
-            historyRollback: historyRollback(null),
-          });
-        }
         scheduleRender();
         historyState();
         break;
       }
       case 'CANCEL_ACTIVE_INPUT':
         cancelActiveInput();
+        post('ACTIVE_INPUT_CANCELLED');
         break;
       case 'NAVIGATE': {
         var target = document.getElementById(payload.id) || document.querySelector('[data-studyhtml-anchor="' + payload.id + '"]');

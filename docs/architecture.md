@@ -6,7 +6,7 @@
 
 当前 Web/PWA 候选为 `0.5.3-dev`，尚未正式发布；Android 维护候选为 `0.6.1-alpha`，version code 为 `2`，已验收 `0.6.0-alpha` 保持 code `1`。两者复用同一阅读器核心。Android 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），当前仅执行用户明确授权的确认弹窗专项维护。Dexie 数据库版本仍为 `4`，本阶段没有修改数据库结构，也没有新增迁移。
 
-`0.6.1-alpha` 新增可信 React `ConfirmDialog`，用于资料删除、非当前版本删除、正文批注清空和独立笔记当前页批注清空。确认前保存目标快照，确认时重新校验资料、版本、表面、笔记页和笔迹集合；清空前排空待保存写入并取消活动输入。正文清空先完成数据库删除，再通知 iframe 清除运行时历史，避免残留保存回写。Android 壳通过 `OnBackPressedDispatcher` 向可信顶层页面派发可取消的 `studyhtml:back`，不配置 `WebChromeClient`，也不放开教材 JavaScript 弹窗。
+`0.6.1-alpha` 新增可信 React `ConfirmDialog`，用于资料删除、非当前版本删除、正文批注清空和独立笔记当前页批注清空。确认前保存目标快照，确认时重新校验资料、版本、表面、笔记页和笔迹集合；清空前排空待保存写入并取消活动输入。`CANCEL_ACTIVE_INPUT` 必须通过严格会话、版本和无 payload 校验，runtime 处理后返回无 payload 的 `ACTIVE_INPUT_CANCELLED` 回执。正文清空先完成数据库删除，再发送仅包含已持久化目标 `strokeIds` 的 `CLEAR`；runtime 使用 `StrokeHistory.removeMany` 定向删除，不调用全量 `clear`，也不再次取消并发新增草稿。Android 壳通过 `OnBackPressedDispatcher` 向可信顶层页面派发可取消的 `studyhtml:back`，不配置 `WebChromeClient`，也不放开教材 JavaScript 弹窗。
 
 ## Component Boundaries
 

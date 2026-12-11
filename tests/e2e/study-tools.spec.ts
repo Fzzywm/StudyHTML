@@ -408,10 +408,28 @@ test('body and note clearing require confirmation, support cancel, and preserve 
   await expect(
     page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
   ).toHaveCount(0);
+
+  await page.reload();
+  await page.getByRole('button', { name: '静态隔离测试', exact: true }).click();
+  await expect(page.getByTestId('reader-page')).toBeVisible();
+  await expect(page.getByTestId('reader-status')).toContainText('已保存', { timeout: 30_000 });
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(0);
+
+  await drawBodyStroke(page);
+  await page.getByRole('button', { name: '清空当前批注' }).click();
+  confirmation = page.getByRole('dialog', { name: '清空正文批注' });
+  await confirmation.getByRole('button', { name: '确认清空' }).click();
+  await expect(confirmation).toBeHidden();
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(
     page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
   ).toHaveCount(1);
+  await page.getByRole('button', { name: '重做', exact: true }).click();
+  await expect(
+    page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
+  ).toHaveCount(0);
 
   await drawNoteStroke(page);
   await setNotesOpen(page, false);

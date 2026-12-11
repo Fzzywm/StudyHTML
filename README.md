@@ -16,7 +16,7 @@ Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件�
 
 `0.6.0-alpha` 在相同 Web 核心外增加 Kotlin Android WebView 壳，通过 `WebViewAssetLoader` 提供固定本地 HTTPS origin，不依赖 Netlify 或其他外部服务器。Android 使用 AndroidX WebKit 安全消息和 SAF 文件选择器，不向导入 HTML 暴露高权限接口，也不注册 Web/PWA Service Worker。构建、签名、安装和迁移见 [Android 构建说明](docs/android-build.md)，模拟器证据与真机门禁见 [Android 验收说明](docs/android-acceptance.md)，安全边界见 [原生应用架构](docs/native-app-architecture.md)。
 
-`0.6.1-alpha` 将资料删除、非当前版本删除、正文批注清空和独立笔记当前页清空改为可信 React 确认弹窗，避免 Android WebView 未配置 `WebChromeClient` 时抑制 `window.confirm`。弹窗支持取消、关闭、Esc 和 Android 返回键；确认后重新校验目标快照，忙碌期间禁止重复提交，失败时显示错误并允许重试。清空批注保留撤销，并在删除前排空待保存写入、取消活动笔划，防止残留保存回写。
+`0.6.1-alpha` 将资料删除、非当前版本删除、正文批注清空和独立笔记当前页清空改为可信 React 确认弹窗，避免 Android WebView 未配置 `WebChromeClient` 时抑制 `window.confirm`。弹窗支持取消、关闭、Esc 和 Android 返回键；确认后重新校验目标快照，忙碌期间禁止重复提交，失败时显示错误并允许重试。清空批注保留撤销，并在删除前排空待保存写入、取消活动笔划，防止残留保存回写。正文清空还通过显式回执确认取消完成，只清除已成功持久化删除的目标笔迹，保留并发新增笔迹和草稿。
 
 ## 环境要求
 
