@@ -1,6 +1,6 @@
 # StudyHTML Android Acceptance
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## Scope
 
@@ -10,11 +10,15 @@ This document records milestone-C Android evidence and milestone-D Huawei MatePa
 
 The `0.6.1-alpha` candidate uses version code `2`, package `com.studyhtml.app`, the original local HTTPS origin, and the same long-term certificate. It replaces suppressed JavaScript confirmations with trusted React dialogs and adds Android back handling. The accepted `0.6.0-alpha` code `1` APK remains unchanged.
 
-Automated verification for this candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. The signed APK was built from source commit `595ac8eb594977d9544d0fd80da4a4fd02502a0a` with build identity `595ac8e-03d4e6a6e35d`; package, version code, certificate, permissions, alignment, and packaged assets passed `scripts/verify-apk.ps1`. The exact APK SHA-256 remains in the ignored sidecar.
+The previous `595ac8e` candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. Those results remain historical evidence for that candidate.
+
+The revised `9fadf2a` candidate closes the runtime cancellation/targeted-clear finding. It passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, production build, final signed build, and `scripts/verify-apk.ps1`. Its source commit is `9fadf2a20398137c423a538864e8f8d36811b55b` with build identity `9fadf2a-bad0eb181172`; package, version code, certificate, permissions, alignment, and packaged assets passed. The exact APK SHA-256 remains in the ignored sidecar. Full Vitest, full Playwright, review-script, and Kotlin suites were not repeated for this scoped fix.
 
 The user then narrowed emulator acceptance to low-cost smoke checks and assigned the remaining manual interaction flows to MatePad. No further screenshot or step-by-step UI loop was performed after that instruction.
 
-### Emulator Smoke And Retained Evidence
+### Previous-Candidate Emulator Smoke And Retained Evidence
+
+The following evidence belongs to `595ac8e` and is retained as historical candidate evidence. It was not repeated for the revised `9fadf2a` APK.
 
 - `adb install -r` installed `0.6.1-alpha` code `2` over the existing code `1` APP and returned `Success`.
 - The APP launched normally. The crash buffer contained no `com.studyhtml.app` crash entry; the only recorded fatal exception was an unrelated `UiAutomation` error.

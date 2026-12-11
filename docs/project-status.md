@@ -1,6 +1,6 @@
 # StudyHTML Project Status
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## Current Facts
 
@@ -10,8 +10,8 @@ Last updated: 2026-12-11
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
 | Android alpha | `0.6.1-alpha` maintenance candidate, version code `2`; accepted `0.6.0-alpha` remains code `1` |
 | Current branch | `codex/maintenance-0.6.1`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
-| Maintenance APK source | `595ac8eb594977d9544d0fd80da4a4fd02502a0a` |
-| Maintenance build identity | `595ac8e-03d4e6a6e35d` |
+| Maintenance APK source | `9fadf2a20398137c423a538864e8f8d36811b55b` |
+| Maintenance build identity | `9fadf2a-bad0eb181172` |
 | v0.5.2 baseline | `cdba316` |
 | Milestone A commit | `e311144` |
 | Current phase | Scoped `0.6.1-alpha` confirmation-dialog maintenance; stop after delivery for independent review and MatePad covering-install acceptance |
@@ -64,8 +64,9 @@ Last updated: 2026-12-11
 - A same-source, same-key `versionCode=2` covering update installed with `adb install -r`; document, revision, stroke, progress, anchor, `scrollY`, and `ratio` identities remained unchanged, and the post-update SAF backup counts matched the pre-update backup.
 - MuMu Android 12/API 32 with WebView `110.0.5481.154.1` exercised the unchanged medical textbook: all seven interactions ran, MathJax reported 449 containers and 0 errors, one 33-point stylus body stroke survived library return and reopen, and a SAF backup contained the document, revision, anchors, stroke, 59 note pages, progress, and settings.
 - The `991bf0c` milestone-C review ZIP verified after extraction with 208 files and 207 SHA-256 entries, build identity `991bf0c-43da4d445027`. The accepted package was subsequently generated from `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`; its manifest records the accepted HEAD and build identity.
-- The `0.6.1-alpha` signed APK passed package/version, certificate, permission, alignment, and asset verification. The old and new certificates match; the accepted code `1` APK was not overwritten. Covering installation on MuMu returned `Success`, code `2` launched, and pre/post-update synthetic backups retained identical counts and stable identities.
-- The `0.6.1-alpha` minimal review ZIP was generated from `595ac8e` and verified after extraction: 191 files, 190 SHA-256 entries, build identity `595ac8e-03d4e6a6e35d`. No push, remote-main merge, public release, or Release publication occurred.
+- The previous `595ac8e` candidate passed package/version, certificate, permission, alignment, and asset verification. Its MuMu covering installation returned `Success`, code `2` launched, and pre/post-update synthetic backups retained identical counts and stable identities. Its 191-file review ZIP verified after extraction with 190 SHA-256 entries. These remain historical candidate evidence.
+- The revised `9fadf2a` candidate closed the runtime cancellation/clear finding and passed focused TypeScript, Vitest 65/65 in 4 files, Playwright 2/2, production build, final signed build, and independent APK verification. The new APK keeps package `com.studyhtml.app`, version `0.6.1-alpha`, version code `2`, and the long-term certificate; the accepted code `1` APK and previous `595ac8e` artifacts were not overwritten.
+- The revised delivery uses a small incremental review package rather than regenerating the full ZIP. No push, remote-main merge, public release, or Release publication occurred.
 
 ## Completed But Not Physically Verified
 
@@ -79,10 +80,11 @@ Last updated: 2026-12-11
 
 - Replaced all business `window.confirm` calls with a trusted React `ConfirmDialog`; no `WebChromeClient` or global JavaScript popup permission was added.
 - Added snapshot revalidation, busy locks, visible retryable errors, current-version protection, pending-write draining, active-input cancellation, and persisted-first body clearing.
-- Added Android back coordination and four native regressions. Final sequential results: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
+- The original `595ac8e` candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. These results remain historical evidence for that candidate.
+- The revised `9fadf2a` runtime fix passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, production build, final signed build, and APK verification. Full Vitest, full Playwright, review-script, and Kotlin suites were not repeated because the change was confined to the reader protocol/runtime and focused coverage.
 - During E2E stabilization, the new note-clearing test initially read tablet drawer coordinates before animation completion and later used the wrong close control for desktop. The test now waits for drawer animation and uses the actual drawer-close or sidebar-toggle path; four focused desktop/tablet repeats passed before the final full run.
 - An earlier parallel Gradle/Vitest run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No application change was made for that timing fluctuation.
-- Signed APK build, certificate comparison, emulator covering update, retained delete/restart evidence, and the minimal review package are complete. The user narrowed emulator acceptance to smoke checks; remaining manual interaction and physical covering-install items are pending MatePad acceptance and are not claimed as passed.
+- The revised signed APK build and certificate comparison are complete. Emulator covering-update and retained manual observations belong to the previous `595ac8e` candidate and were not repeated for `9fadf2a`; remaining manual interaction and physical covering-install items are pending MatePad acceptance and are not claimed as passed.
 
 ## Archive And Freeze
 

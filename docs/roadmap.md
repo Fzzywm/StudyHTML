@@ -1,6 +1,6 @@
 # StudyHTML Roadmap
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 | Milestone | Scope | State | Exit Condition |
 | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ Last updated: 2026-12-11
 | B.1 | Final-save PWA barrier, iframe navigation fallback, review ZIP completeness | Conditional independent pass; C authorized | Final HEAD `b81b0bb`, build `b81b0bb-3881febd0501`; Web/PWA release remains pending, while later Android milestone-D acceptance is recorded below |
 | C | Independent Android APK and platform adapter | Complete; ChatGPT independent source/APK review returned a conditional pass | Accepted source `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build `d2b6a99-43da4d445027` |
 | D | MatePad installation, offline, migration, export, and update acceptance | Conditional pass for personal daily trial on 2026-12-10; 16/17 items complete, one accepted experience limitation | Physical results and diagnostic review recorded; not public stable-release acceptance |
-| Maintenance 0.6.1 | Replace suppressed JavaScript confirmations and verify Android covering update | Local delivery complete on `codex/maintenance-0.6.1`; independent review and MatePad acceptance pending | Signed `0.6.1-alpha` code `2`, automated regression, emulator smoke/retained evidence, minimal review package; then stop |
+| Maintenance 0.6.1 | Replace suppressed JavaScript confirmations and close the runtime cancellation/targeted-clear finding | Revised local delivery complete on `codex/maintenance-0.6.1`; incremental independent review and MatePad acceptance pending | Signed `0.6.1-alpha` code `2` from `9fadf2a`, focused regression, final APK verification, small incremental review material; then stop |
 | Current | Personal daily use and maintenance | Scoped maintenance only | No new milestone or unrelated optimization without a new explicit user request |
 | Later | Evidence-driven optimization or native expansion | Deferred | New task book based on real APP diagnostics and explicit authorization |
 

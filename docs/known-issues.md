@@ -1,6 +1,6 @@
 # StudyHTML Known Issues
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## KI-001: Old Chrome 81 Lag And Lower-Viewport Blank
 
@@ -234,5 +234,5 @@ Last updated: 2026-12-11
 - Symptom: Tapping delete or clear actions appeared to do nothing because Android WebView suppresses JavaScript `confirm` when no `WebChromeClient` is configured.
 - Evidence: Source inspection found three business `window.confirm` calls and no `WebChromeClient`; Android documentation states that `confirm` is suppressed and immediately returns false in that configuration.
 - Current judgment: Use a trusted React dialog with explicit target/scope, cancellation paths, busy locking, snapshot revalidation, visible errors, and retry. Do not auto-accept dialogs or enable popups for imported HTML.
-- Status: Implemented and signed in the `0.6.1-alpha` maintenance candidate with focused unit/browser coverage, emulator smoke evidence, and retained deletion/body-clear observations. Independent ChatGPT review and MatePad covering-install acceptance remain pending.
+- Status: Implemented and signed in the revised `0.6.1-alpha` candidate `9fadf2a` with focused protocol/runtime/unit/browser coverage and final APK verification. The runtime review fix accepts active-input cancellation, waits for its receipt, and clears only persisted target stroke IDs. Previous `595ac8e` emulator evidence is retained separately. ChatGPT incremental review and MatePad covering-install acceptance remain pending.
 - Planned version: `0.6.1-alpha`, version code `2`.

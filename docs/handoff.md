@@ -1,6 +1,6 @@
 # StudyHTML Handoff
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## 1. Current Task And State
 
@@ -21,7 +21,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Lifecycle/SAF hardening source commit: `10c32f593313c2b63f60e4104950943d057573ae`; final artifact source HEAD and APK hash are recorded in the ignored sidecar.
 - Accepted APK source commit: `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`; accepted build identity: `d2b6a99-43da4d445027`. The documentation archive commit is intentionally distinct.
 - Whole-branch review fixes cover native transfer lifecycle guarding, picker startup failure cleanup, incremental SHA-256, bounded UTF-8 export, Android backup Blob removal, and id-less security-error filtering.
-- `0.6.1-alpha` APK source commit: `595ac8eb594977d9544d0fd80da4a4fd02502a0a`; build identity: `595ac8e-03d4e6a6e35d`. Later documentation closeout commits do not change the APK source or build identity.
+- Revised `0.6.1-alpha` APK source commit: `9fadf2a20398137c423a538864e8f8d36811b55b`; build identity: `9fadf2a-bad0eb181172`. Later documentation closeout commits do not change the APK source or build identity. The previous `595ac8e` candidate and its evidence remain retained separately.
 - The final delivery report must confirm the observed worktree status. No push, merge, PR, deployment, destructive reset, or baseline deletion is authorized.
 
 ## 3. Main Changes
@@ -37,7 +37,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Review packaging now includes Android source/configuration/native tests while excluding SDKs, caches, build output, local properties, private data, and signing material.
 - B.1 final-save, iframe navigation fallback, and review-package completeness checks remain intact.
 - Status, roadmap, architecture, ADR, known issues, test report, Android build/acceptance docs, README, changelog, and this handoff record the final-candidate evidence, conditional independent review, conditional MatePad acceptance, and development freeze.
-- `0.6.1-alpha` adds `ConfirmDialog`, target snapshot revalidation, pending-write draining and active-input cancellation for clears, persisted-first body clearing, and Android back coordination. It replaces all business `window.confirm` calls without enabling WebChromeClient popups or changing iframe/native permissions.
+- `0.6.1-alpha` adds `ConfirmDialog`, target snapshot revalidation, pending-write draining and active-input cancellation for clears, persisted-first body clearing, and Android back coordination. It replaces all business `window.confirm` calls without enabling WebChromeClient popups or changing iframe/native permissions. The runtime review fix accepts `CANCEL_ACTIVE_INPUT`, waits for its receipt, strictly validates target-only `CLEAR` payloads, and removes only persisted stroke IDs.
 
 ## 4. Decisions And Safety Boundaries
 
@@ -56,8 +56,8 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 - Windows/PowerShell, Node.js 24.21.0, Vitest/jsdom/fake-indexeddb, Playwright desktop and tablet-touch Chromium.
 - Verification on the review-fix source: `npm.cmd run typecheck` passed; `npm.cmd run test` 245/245 in 28 files; `npm.cmd run test:review` 10/10; `npm.cmd run test:e2e -- --reporter=line` 137 passed with 1 intentional skip; Kotlin native tests 25/25 after `--rerun-tasks`; `npm.cmd run build` passed with the existing large-chunk warning; `git diff --check` passed.
-- Final `0.6.1-alpha` sequential automated verification: TypeScript passed; Vitest 256/256 in 28 files; review-script tests 10/10; Playwright 145 passed with 1 intentional skip; Kotlin native tests 29/29 in 8 files; production build passed with the existing large-chunk warning; `git diff --check` passed.
-- The signed `0.6.1-alpha` code `2` APK passed package/version, non-debuggable, permission, certificate, zipalign, and asset verification. Old and new certificate fingerprints match. MuMu covering installation returned `Success`; code `2` launched; no `com.studyhtml.app` crash entry was present; pre/post-update synthetic backups had identical counts and stable identities.
+- The previous `595ac8e` candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. Its MuMu covering installation returned `Success`, code `2` launched, no `com.studyhtml.app` crash entry was present, and pre/post-update synthetic backups had identical counts and stable identities. These are historical results for that candidate.
+- The revised `9fadf2a` source passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, and production build. Its final signed `0.6.1-alpha` code `2` APK passed package/version, non-debuggable, permission, certificate, zipalign, and asset verification. The full Vitest, full Playwright, review-script, and Kotlin suites were not repeated for this scoped runtime fix.
 - The user then limited emulator work to smoke checks. Retained manual observations are recorded in `docs/android-acceptance.md`; remaining manual flows are explicitly pending MatePad acceptance.
 - Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
 - ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
@@ -86,7 +86,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - MatePad covering installation and long-term daily use remain unverified.
 - The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
 - PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
-- ChatGPT independent review of `0.6.1-alpha` and user MatePad covering-install acceptance remain pending. Emulator smoke and retained observations do not replace either gate.
+- ChatGPT incremental review of the revised `0.6.1-alpha` runtime fix and user MatePad covering-install acceptance remain pending. Previous-candidate emulator smoke and retained observations do not replace either gate.
 
 ## 7. Read First In A New Session
 
@@ -119,7 +119,7 @@ Expected ZIP: `review-artifacts/StudyHTML-0.6.0-alpha-milestone-c-review.zip`. T
 
 Do not regenerate the review ZIP or rebuild the APK during documentation archival or freeze work.
 
-The `0.6.1-alpha` minimal package is generated from the committed maintenance source with:
+The previous full `0.6.1-alpha` package remains retained:
 
 ```powershell
 npm.cmd run review:package -- --base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1
@@ -128,7 +128,9 @@ npm.cmd run review:verify -- review-artifacts\extracted\maintenance-0.6.1
 
 Expected ZIP: `review-artifacts/StudyHTML-0.6.1-alpha-maintenance-0.6.1-review.zip`. The APK and sanitized emulator evidence are delivered separately; signing material, private textbooks, private data, and diagnostic raw files are excluded.
 
-The `0.6.1-alpha` package was generated from `595ac8e` and extract-verified with 191 files and 190 SHA-256 entries; build identity `595ac8e-03d4e6a6e35d`. It must not be regenerated from a later documentation-only commit.
+The previous package was generated from `595ac8e` and extract-verified with 191 files and 190 SHA-256 entries; build identity `595ac8e-03d4e6a6e35d`. It must not be regenerated or overwritten.
+
+The revised runtime fix uses a small incremental package containing the `595ac8e..9fadf2a` diff, the focused `9fadf2a^..9fadf2a` diff, changed runtime/protocol/reader source and tests, focused verification notes, and final APK metadata. It is generated only after the documentation closeout commit and does not replace the full historical ZIP.
 
 ## 12. Suggested Next Session Prompt
 

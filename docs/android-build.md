@@ -1,6 +1,6 @@
 # StudyHTML Android Build
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## Status
 
@@ -12,7 +12,9 @@ Final-candidate state: implementation, automated verification, signed `versionCo
 
 The project is in daily use and maintenance. The user explicitly authorized the scoped `0.6.1-alpha` confirmation-dialog fix on 2026-12-11. This candidate uses version code `2`, preserves the accepted `0.6.0-alpha` code `1` APK, and must not be pushed, merged, publicly released, or used to start another milestone.
 
-The `0.6.1-alpha` APK is built and verified from source commit `595ac8eb594977d9544d0fd80da4a4fd02502a0a`, build identity `595ac8e-03d4e6a6e35d`. The minimal review ZIP was generated from the same source and extract-verified with 191 files and 190 SHA-256 entries. MuMu covering installation and launch smoke checks passed; remaining manual interaction acceptance is assigned to MatePad.
+The previous `595ac8e` candidate was built and verified with build identity `595ac8e-03d4e6a6e35d`; its full minimal review ZIP verified with 191 files and 190 SHA-256 entries, and its MuMu covering-install/launch smoke checks passed. That APK and evidence are retained separately.
+
+The revised `0.6.1-alpha` APK is built and verified from source commit `9fadf2a20398137c423a538864e8f8d36811b55b`, build identity `9fadf2a-bad0eb181172`. It closes the runtime cancellation/targeted-clear review finding. Final verification passed package/version, non-debuggable status, permissions, long-term certificate, zipalign, and packaged assets. The revised APK was not put through another emulator UI flow; remaining manual interaction acceptance is assigned to MatePad.
 
 ## Fixed Identity
 
@@ -141,7 +143,7 @@ npm.cmd run review:verify -- review-artifacts\extracted\milestone-c
 
 The review ZIP includes Android source, Manifest, Gradle configuration, wrapper, dependency versions, platform adapter, native security tests, shared Web source, docs, tests, `dist/`, stage diff, cumulative diff, inventory, and hashes. It excludes SDKs, caches, native build output, local properties, private data, and signing material. The APK is delivered separately and is not duplicated inside the review ZIP. The generated Web `dist/` assets are included and checksummed; `SHA256SUMS.txt` intentionally does not list itself.
 
-The milestone-C review ZIP remains historical evidence for `0.6.0-alpha`. The `0.6.1-alpha` minimal package uses `--base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1` and must be extract-verified against the same source/build identity as the new APK.
+The milestone-C review ZIP remains historical evidence for `0.6.0-alpha`. The previous full `0.6.1-alpha` package uses `--base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1` and remains tied to `595ac8e`. The revised `9fadf2a` delivery uses a small incremental package for `595ac8e..9fadf2a`; it does not regenerate or overwrite the full historical ZIP.
 
 ## Troubleshooting
 

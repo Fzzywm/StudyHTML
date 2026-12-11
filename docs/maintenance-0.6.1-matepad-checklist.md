@@ -1,8 +1,8 @@
 # StudyHTML 0.6.1-alpha MatePad 验收清单
 
-更新日期：2026-12-11
+更新日期：2026-12-12
 
-验收 APK：`StudyHTML-0.6.1-alpha.apk`，版本 `0.6.1-alpha`，`versionCode=2`，包名 `com.studyhtml.app`。
+验收 APK：`StudyHTML-0.6.1-alpha.apk`，版本 `0.6.1-alpha`，`versionCode=2`，包名 `com.studyhtml.app`，构建标识 `9fadf2a-bad0eb181172`。不要安装旧 `595ac8e` 候选。
 
 ## 安装前
 
