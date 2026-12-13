@@ -96,7 +96,8 @@ Last updated: 2026-12-13
 - Added a synthetic three-chapter routed fixture covering lazy rendering, native and textbook navigation, same-route rerendering, local interaction, safe mode, stroke isolation, note-page association, and restart restoration.
 - Final automated checks so far: TypeScript passed; Vitest 325/325 in 29 files; review-script tests 10/10; Playwright 149 passed with 1 intentional skip across desktop and tablet; production build passed with the existing 632 kB chunk warning; `git diff --check` passed.
 - E2E stabilization corrected three test assumptions: dynamic writing now resolves the real pointer target through the transparent input layer, the PWA scroll test waits for actual scrolling, and the reflow test subtracts the content-root viewport offset. The private textbook existed only in the ignored local E2E copy and was not added to Git or review material.
-- Kotlin native tests, final signed APK verification, emulator smoke, and review-package extraction verification are completed separately before delivery. Independent ChatGPT review and MatePad acceptance remain pending.
+- Kotlin native tests passed 29/29 in 8 files. The final signed APK from source `5f3e51c853c63ac389fbfb78d0b34cf9e6eea63b` uses build identity `5f3e51c-37ab0a8e547f` and has SHA-256 `9b123c1ca79e4c0841d0f934342c9c5cfb151c3d70074663fec9bcad4276d49c`; package, version code `3`, certificate, alignment, permissions, and assets passed verification.
+- The review ZIP has SHA-256 `e2342b81db6ae5d3ef6bdf984ed296aee61995fcff4fc7b0973a62ed43335278`; extraction verification passed 201 files and 200 SHA-256 entries. ADB smoke was not executed because no emulator was running and the existing MuMu VM failed headless startup due to an `ota.vdi` UUID mismatch. Independent ChatGPT review and MatePad acceptance remain pending.
 
 ## Archive And Freeze
 
@@ -119,7 +120,7 @@ Milestones C and D are closed for this development cycle with conditional indepe
 - The C ZIP was generated with `--base b81b0bb --cumulative-base e311144 --name milestone-c` and verified after extraction. It includes `dist/`; the APK stays separate from the ZIP.
 - The exact delivered APK SHA-256 and accepted source HEAD remain recorded in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar, not in tracked documentation or build-identity inputs.
 - The `0.6.1-alpha` candidate records its exact APK SHA-256, source HEAD, and build identity only in the ignored `artifacts/android/StudyHTML-0.6.1-alpha.json` sidecar.
-- The `0.7.0-alpha` source is on `codex/routed-html-0.7.0`; its final APK SHA-256, source HEAD, and build identity are recorded only in the ignored `artifacts/android/StudyHTML-0.7.0-alpha.json` sidecar after the clean signed build.
+- The `0.7.0-alpha` source is on `codex/routed-html-0.7.0` at `5f3e51c853c63ac389fbfb78d0b34cf9e6eea63b`; build identity is `5f3e51c-37ab0a8e547f`, APK SHA-256 is `9b123c1ca79e4c0841d0f934342c9c5cfb151c3d70074663fec9bcad4276d49c`, and the ignored sidecar retains the same metadata.
 
 ## Known Limits And Blockers
 
