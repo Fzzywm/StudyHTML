@@ -52,6 +52,22 @@ function stroke(documentId: string, revisionId: string, id: string): Stroke {
   };
 }
 
+async function markCurrentRevisionRouted(imported: Awaited<ReturnType<typeof importDocument>>): Promise<void> {
+  await db.documents.update(imported.document.id, { adapter: 'routed' });
+  await db.revisions.update(imported.revision.id, {
+    metadata: { ...imported.revision.metadata!, adapter: 'routed' },
+  });
+}
+
+function routedStroke(documentId: string, revisionId: string, id: string, routeId = 'chapter-1'): Stroke {
+  return {
+    ...stroke(documentId, revisionId, id),
+    routeId,
+    coordinateSpace: 'body-anchor-relative-v2',
+    points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: 'section-1' }],
+  };
+}
+
 beforeEach(async () => {
   await db.delete();
   await db.open();
@@ -301,6 +317,103 @@ describe('StudyHTML database', () => {
     })).rejects.toThrow(/坐标|surface|表面/);
   });
 
+  it('enforces routed body stroke scope, coordinates, and anchors', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Routed</h1><p>Body</p>',
+      fileName: 'routed-strokes.html',
+      trust: 'interactive',
+    });
+    await markCurrentRevisionRouted(imported);
+    const page = (await loadNotePages(imported.document.id, imported.revision.id))[0];
+
+    await saveStroke(routedStroke(imported.document.id, imported.revision.id, 'routed-valid'));
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-missing-route'),
+      routeId: undefined,
+    })).rejects.toThrow(/路由|route/i);
+    await expect(saveStroke(
+      routedStroke(imported.document.id, imported.revision.id, 'routed-invalid-route', 'bad route'),
+    )).rejects.toThrow(/路由|route/i);
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-fixed-coordinates'),
+      coordinateSpace: 'body-fixed-width-v1',
+    })).rejects.toThrow(/坐标|anchor/i);
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-empty-anchor'),
+      points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: '' }],
+    })).rejects.toThrow(/锚点|anchor/i);
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-invalid-anchor'),
+      points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: 'bad anchor' }],
+    })).rejects.toThrow(/锚点|anchor/i);
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-mixed-anchors'),
+      points: [
+        { x: 0.2, y: 20, pressure: 0.6, anchor: 'section-1' },
+        { x: 0.3, y: 21, pressure: 0.6, anchor: 'section-2' },
+      ],
+    })).rejects.toThrow(/锚点|anchor/i);
+    await expect(saveStroke({
+      ...routedStroke(imported.document.id, imported.revision.id, 'routed-note-route'),
+      surface: 'note',
+      coordinateSpace: 'note-fixed-canvas-v1',
+      notePageId: page.id,
+    })).rejects.toThrow(/路由|route/i);
+
+    const staticImport = await importDocument({
+      html: '<h1>Static</h1>',
+      fileName: 'static-stroke.html',
+      trust: 'static',
+    });
+    await expect(saveStroke(
+      routedStroke(staticImport.document.id, staticImport.revision.id, 'static-with-route'),
+    )).rejects.toThrow(/路由|route/i);
+    expect(await loadStrokes(imported.document.id, imported.revision.id)).toHaveLength(1);
+  });
+
+  it('rejects routed stroke deletion when the expected route does not match', async () => {
+    const imported = await importDocument({
+      html: '<h1>Routed delete</h1>',
+      fileName: 'routed-delete.html',
+      trust: 'interactive',
+    });
+    await markCurrentRevisionRouted(imported);
+    await saveStrokes([
+      routedStroke(imported.document.id, imported.revision.id, 'route-one-stroke', 'chapter-1'),
+      routedStroke(imported.document.id, imported.revision.id, 'route-two-stroke', 'chapter-2'),
+    ]);
+    await db.strokes.add(stroke(imported.document.id, imported.revision.id, 'legacy-unscoped-stroke'));
+
+    await expect(deleteStroke(
+      'route-one-stroke',
+      imported.document.id,
+      imported.revision.id,
+      'chapter-2',
+    )).rejects.toThrow(/路由|route/i);
+    await expect(deleteStrokes(
+      ['route-one-stroke', 'route-two-stroke'],
+      imported.document.id,
+      imported.revision.id,
+      'body',
+      undefined,
+      'chapter-1',
+    )).rejects.toThrow(/路由|route/i);
+    await expect(deleteStrokes(
+      ['route-one-stroke', 'legacy-unscoped-stroke'],
+      imported.document.id,
+      imported.revision.id,
+      'body',
+      undefined,
+      'chapter-1',
+    )).rejects.toThrow(/路由|route/i);
+    expect(await loadStrokes(imported.document.id, imported.revision.id)).toHaveLength(3);
+
+    await deleteStroke('route-one-stroke', imported.document.id, imported.revision.id, 'chapter-1');
+    expect(await db.strokes.get('route-one-stroke')).toBeUndefined();
+    expect(await db.strokes.get('route-two-stroke')).toBeDefined();
+    expect(await db.strokes.get('legacy-unscoped-stroke')).toBeDefined();
+  });
+
   it('caches ownership lookups without loading full revision HTML', async () => {
     const imported = await importDocument({
       html: '<h1 id="one">One</h1>',
@@ -410,6 +523,34 @@ describe('StudyHTML database', () => {
     await expect(saveProgress({ ...progress, revisionId: 'stale-revision' })).rejects.toThrow(/revision|版本/);
     await expect(saveProgress({ ...progress, documentId: 'other-doc', id: 'other-doc' })).rejects.toThrow(/document|文档/);
     expect(await loadProgress(imported.document.id)).toBeUndefined();
+  });
+
+  it('requires routeId for routed progress and forbids it for static progress', async () => {
+    const imported = await importDocument({
+      html: '<h1>Routed progress</h1>',
+      fileName: 'routed-progress.html',
+      trust: 'interactive',
+    });
+    const progress = {
+      id: imported.document.id,
+      documentId: imported.document.id,
+      revisionId: imported.revision.id,
+      anchorId: 'unit-chapter-1',
+      scrollY: 120,
+      ratio: 0.2,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await expect(saveProgress({ ...progress, routeId: 'chapter-1' })).rejects.toThrow(/路由|route/i);
+    await markCurrentRevisionRouted(imported);
+    await expect(saveProgress(progress)).rejects.toThrow(/路由|route/i);
+    await expect(saveProgress({ ...progress, routeId: 'bad route' })).rejects.toThrow(/路由|route/i);
+    await saveProgress({ ...progress, routeId: 'chapter-1' });
+    expect(await loadProgress(imported.document.id)).toMatchObject({
+      routeId: 'chapter-1',
+      scrollY: 120,
+    });
   });
 
   it('restores only the active note page owned by the same document and revision', async () => {

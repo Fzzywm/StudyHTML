@@ -1,6 +1,7 @@
 import type { Table } from 'dexie';
 import { APP_VERSION } from '../version';
 import {
+  BACKUP_VERSION,
   parseBackup,
   validateBackupData,
   type BackupConflictSummary,
@@ -325,7 +326,7 @@ export async function createBackup(): Promise<StudyHtmlBackup> {
   const data = await readLocalSnapshot();
   return {
     format: 'studyhtml-backup',
-    version: 1,
+    version: BACKUP_VERSION,
     appVersion: APP_VERSION,
     databaseVersion: db.verno,
     exportedAt: new Date().toISOString(),
@@ -429,7 +430,7 @@ export async function restoreBackup(
         studyStates: studyStateResolution.rows,
       };
       const normalizedLocalStudyStates = normalizeStudyStates(local.studyStates);
-      validateBackupData(mergedData(local, backupData, strategy));
+      validateBackupData(mergedData(local, backupData, strategy), BACKUP_VERSION);
       const summary: RestoreBackupSummary = {
         added: 0,
         updated: 0,

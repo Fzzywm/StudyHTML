@@ -66,7 +66,7 @@ describe('LibraryPage', () => {
   it('shows the release version on the initial page', () => {
     renderLibrary([]);
 
-    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.6.1-alpha');
+    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.7.0-alpha');
   });
 
   it('opens diagnostics only through the explicit entry', () => {

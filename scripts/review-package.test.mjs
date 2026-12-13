@@ -47,7 +47,7 @@ test('Android source and native tests are required while build output and signin
     '.local-signing/studyhtml-release.jks',
     '.local-signing/signing.properties',
     'docs/signing.properties',
-    'artifacts/android/StudyHTML-0.6.1-alpha.apk',
+    'artifacts/android/StudyHTML-0.7.0-alpha.apk',
   ];
   assert.deepEqual(requiredReviewFiles(tracked), [
     'android/app/src/main/java/com/studyhtml/app/MainActivity.kt',

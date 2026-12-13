@@ -8,6 +8,8 @@ The user reported on 2026-12-13 that `0.6.1-alpha` MatePad physical verification
 
 The user authorized the `0.7.0-alpha` dynamic-routing MVP on 2026-12-13. Work stays on `codex/routed-html-0.7.0`, created from documentation HEAD `c938479`; the accepted `0.6.1-alpha` APK source remains `9fadf2a20398137c423a538864e8f8d36811b55b`. The MVP adds a declarative RoutedHTMLAdapter, bidirectional route navigation, route-scoped body annotations, current-route progress, synthetic coverage, and backward-compatible backup handling. No push, remote-main merge, public release, deployment, or additional milestone is authorized. Stop after delivery for ChatGPT independent review and user MatePad acceptance.
 
+Implementation and automated browser/unit verification are complete. The remaining delivery steps are native tests, a clean signed `0.7.0-alpha` code `3` build, APK verification, limited ADB smoke, review-package extraction verification, and the documentation closeout commit. The final APK source identity and the later documentation archive identity must remain distinct.
+
 Milestone B.1 is complete at `b81b0bbac92b64dcc1a54612388470a68783f795` with build identity `b81b0bb-3881febd0501`. ChatGPT's independent re-review returned a conditional pass and authorized milestone C.
 
 Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator installation, covering-update test, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, with occasional slight initial-loading and body-handwriting lag accepted as a limitation.
@@ -40,6 +42,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - B.1 final-save, iframe navigation fallback, and review-package completeness checks remain intact.
 - Status, roadmap, architecture, ADR, known issues, test report, Android build/acceptance docs, README, changelog, and this handoff record the final-candidate evidence, conditional independent review, conditional MatePad acceptance, and development freeze.
 - `0.6.1-alpha` adds `ConfirmDialog`, target snapshot revalidation, pending-write draining and active-input cancellation for clears, persisted-first body clearing, and Android back coordination. It replaces all business `window.confirm` calls without enabling WebChromeClient popups or changing iframe/native permissions. The runtime review fix accepts `CANCEL_ACTIVE_INPUT`, waits for its receipt, strictly validates target-only `CLEAR` payloads, and removes only persisted stroke IDs.
+- `0.7.0-alpha` adds `RoutedHTMLAdapter`, the declarative route manifest, controlled route navigation, route-scoped body strokes/progress, backup v2 with v1 reading, a three-chapter synthetic fixture, protocol/adaptation/compatibility documents, and a MatePad checklist. Dexie remains v4 with nine tables; Android identity, sandbox, CSP, native bridge, permissions, and signing certificate are unchanged.
 
 ## 4. Decisions And Safety Boundaries
 
@@ -49,7 +52,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Fixed package `com.studyhtml.app`, version name `0.6.0-alpha`, final version code `1`, and local URL `https://appassets.androidplatform.net/assets/www/index.html`.
 - The `0.6.1-alpha` maintenance candidate keeps that package, origin, database, and certificate, with version name `0.6.1-alpha` and version code `2`.
 - Signing certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`; private keys and passwords stay in ignored local files.
-- APK and PWA remain separate installations and separate IndexedDB stores. Existing `studyhtml-backup` version 1 JSON is the migration path.
+- APK and PWA remain separate installations and separate IndexedDB stores. `studyhtml-backup` JSON is the migration path; 0.7.0-alpha exports version 2 and continues to read version 1, while older builds reject version 2 rather than dropping route scope.
 - A runtime session/nonce is not a separate isolation boundary among scripts already executing inside one imported iframe.
 - Old Chrome 81 lag/blank area is historical; the user reports the symptoms disappeared after updating Chrome.
 - The old milestone-B ZIP passed hashes for included files but omitted two tracked database source files. B.1 corrected the package; use the milestone-C ZIP for the current review.
@@ -61,6 +64,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - The previous `595ac8e` candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. Its MuMu covering installation returned `Success`, code `2` launched, no `com.studyhtml.app` crash entry was present, and pre/post-update synthetic backups had identical counts and stable identities. These are historical results for that candidate.
 - The revised `9fadf2a` source passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, and production build. Its final signed `0.6.1-alpha` code `2` APK passed package/version, non-debuggable, permission, certificate, zipalign, and asset verification. The full Vitest, full Playwright, review-script, and Kotlin suites were not repeated for this scoped runtime fix.
 - The user then limited emulator work to smoke checks. Retained manual observations are recorded in `docs/android-acceptance.md`; the user subsequently reported normal `0.6.1-alpha` MatePad physical verification on 2026-12-13.
+- `0.7.0-alpha` automated verification passed TypeScript, Vitest 325/325 in 29 files, review-script tests 10/10, Playwright 149 passed with 1 intentional skip, production build with the existing large-chunk warning, and `git diff --check`. The private local sample was used only through the ignored `local-test-data/medical-textbook.html` E2E copy and was not added to Git or review material.
 - Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
 - ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
 - Milestone D physical acceptance on 2026-12-10 used Huawei MatePad, HarmonyOS 4.2.0, and Huawei Stylus. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. Verified flows include first offline launch, medical import, seven interactions, formulas, sidebar layout, independent notes, rotation, stroke persistence, force-stop recovery, JSON import/export, and PWA-backup migration.
@@ -89,6 +93,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
 - PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
 - ChatGPT incremental review of the revised `0.6.1-alpha` runtime fix remains a separate state. The user reported normal `0.6.1-alpha` MatePad physical verification on 2026-12-13; no unreported itemized result is claimed.
+- ChatGPT independent review and user MatePad acceptance of `0.7.0-alpha` remain pending. The medical textbook still needs a separate protocol adaptation; this MVP does not claim it is already compatible.
 
 ## 7. Read First In A New Session
 
@@ -133,6 +138,15 @@ Expected ZIP: `review-artifacts/StudyHTML-0.6.1-alpha-maintenance-0.6.1-review.z
 The previous package was generated from `595ac8e` and extract-verified with 191 files and 190 SHA-256 entries; build identity `595ac8e-03d4e6a6e35d`. It must not be regenerated or overwritten.
 
 The revised runtime fix uses a small incremental package containing the `595ac8e..9fadf2a` diff, the focused `9fadf2a^..9fadf2a` diff, changed runtime/protocol/reader source and tests, focused verification notes, and final APK metadata. It is generated only after the documentation closeout commit and does not replace the full historical ZIP.
+
+The `0.7.0-alpha` review package is generated from the committed source/build identity with:
+
+```powershell
+npm.cmd run review:package -- --base c42dfeb --name routed-html-0.7.0
+npm.cmd run review:verify -- review-artifacts\extracted\routed-html-0.7.0
+```
+
+Expected ZIP: `review-artifacts/StudyHTML-0.7.0-alpha-routed-html-0.7.0-review.zip`. The APK is delivered separately. A later documentation closeout commit records the final APK hash and evidence without rebuilding or changing the APK source identity.
 
 ## 12. Suggested Next Session Prompt
 

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>三章节动态路由合成教材</title>
+    <style>
+      body { margin: 0; padding: 24px; font: 16px/1.7 system-ui, sans-serif; color: #1f2933; background: #fff; }
+      main { max-width: 760px; margin: 0 auto; }
+      nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+      button { min-height: 40px; padding: 0 14px; border: 1px solid #9fb3c8; border-radius: 6px; background: #fff; color: #1a4d8f; }
+      section { min-height: 900px; padding: 8px 0 80px; }
+      h1, h2 { line-height: 1.3; }
+      p { margin: 18px 0; }
+      .counter { display: inline-flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid #9fb3c8; }
+    </style>
+  </head>
+  <body>
+    <main id="main-content">
+      <nav aria-label="教材自身目录">
+        <button type="button" data-route="chapter-1">第一章</button>
+        <button type="button" data-route="chapter-2">第二章</button>
+        <button type="button" data-route="chapter-3">第三章</button>
+        <button type="button" id="rerender-route">重新渲染本章</button>
+      </nav>
+      <div id="route-root"><p>正在准备动态章节…</p></div>
+    </main>
+
+    <script id="studyhtml-route-manifest" type="application/json">
+    {
+      "version": 1,
+      "initialRouteId": "chapter-1",
+      "rootSelector": "#main-content",
+      "items": [
+        { "id": "unit-chapter-1", "routeId": "chapter-1", "title": "第一章：动态渲染", "level": 1, "targetId": "chapter-1-content" },
+        { "id": "unit-chapter-2", "routeId": "chapter-2", "title": "第二章：稳定锚点", "level": 1, "targetId": "chapter-2-content" },
+        { "id": "unit-chapter-3", "routeId": "chapter-3", "title": "第三章：局部交互", "level": 1, "targetId": "chapter-3-content" }
+      ]
+    }
+    </script>
+
+    <script>
+      (function () {
+        'use strict';
+        var routeRoot = document.getElementById('route-root');
+        var currentRouteId = '';
+        var chapters = {
+          'chapter-1': {
+            title: '第一章：动态渲染',
+            body: '<p id="chapter-1-paragraph">本章正文由教材按需生成，导入时并不存在于 DOM 中。</p>',
+          },
+          'chapter-2': {
+            title: '第二章：稳定锚点',
+            body: '<p id="chapter-2-paragraph">每个章节提供稳定正文锚点，批注不会跨路由映射。</p>',
+          },
+          'chapter-3': {
+            title: '第三章：局部交互',
+            body: '<div class="counter"><button type="button" id="increment">增加计数</button><output id="count">0</output></div>',
+          },
+        };
+
+        function renderRoute(routeId) {
+          var chapter = chapters[routeId];
+          if (!chapter) throw new Error('未知路由：' + routeId);
+          window.__routeRenderCount = (window.__routeRenderCount || 0) + 1;
+          routeRoot.innerHTML = '<section id="' + routeId + '-content"><h1>' + chapter.title + '</h1>' + chapter.body + '</section>';
+          currentRouteId = routeId;
+          var increment = document.getElementById('increment');
+          if (increment) {
+            increment.addEventListener('click', function () {
+              var output = document.getElementById('count');
+              output.textContent = String(Number(output.textContent) + 1);
+            });
+          }
+        }
+
+        function requestRoute(routeId) {
+          window.StudyHTMLRuntime.requestRouteNavigation(routeId, routeId + '-content');
+        }
+
+        function bootRoutedTextbook() {
+          if (!window.StudyHTMLRouter || !window.StudyHTMLRuntime) return;
+          document.querySelectorAll('[data-route]').forEach(function (button) {
+            button.addEventListener('click', function () {
+              requestRoute(button.getAttribute('data-route'));
+            });
+          });
+          document.getElementById('rerender-route').addEventListener('click', function () {
+            if (currentRouteId) requestRoute(currentRouteId);
+          });
+          window.StudyHTMLRouter.register({
+            navigate: function (routeId, options) {
+              if (options.signal.aborted) throw new Error('导航已取消');
+              renderRoute(routeId);
+              window.StudyHTMLRuntime.reportRouteReady(routeId, options.requestId);
+            },
+            getCurrentRouteId: function () {
+              return currentRouteId;
+            },
+          });
+        }
+
+        if (window.StudyHTMLRouter && window.StudyHTMLRuntime) bootRoutedTextbook();
+        else window.addEventListener('studyhtml:runtime-ready', bootRoutedTextbook, { once: true });
+      })();
+    </script>
+  </body>
+</html>

@@ -13,7 +13,7 @@
   var sessionId = bootstrap.sessionId;
   var documentId = bootstrap.documentId;
   var revisionId = bootstrap.revisionId;
-  var runtimeVersion = '0.6.1-alpha-runtime-1';
+  var runtimeVersion = '0.7.0-alpha-runtime-1';
   window.parent.postMessage({
     v: 1,
     type: 'STUDYHTML_HELLO',
@@ -72,6 +72,28 @@
     },
     bootstrap.settings || {},
   );
+  var routingValue = bootstrap.adapterPlan && bootstrap.adapterPlan.routing;
+  var routingDeclared = routingValue !== undefined;
+  var routing = normalizeRouting(routingValue);
+  var routeItemsByRouteId = new Map();
+  if (routing) {
+    routing.items.forEach(function (item) {
+      routeItemsByRouteId.set(item.routeId, item);
+    });
+  }
+  var routeAdapter = null;
+  var routeAdapterRegistered = false;
+  var routerReadyPending = false;
+  var routeRoot = null;
+  var activeRouteId = null;
+  var activeRouteTargetId = null;
+  var routeEpoch = 0;
+  var routeReady = false;
+  var routeWritingReady = false;
+  var routeProgressSuppressed = true;
+  var currentRouteRequest = null;
+  var pendingInternalRequestId = null;
+  var internalRouteSequence = 0;
 
   function isRecord(value) {
     return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -79,6 +101,61 @@
 
   function isFinite(value) {
     return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function isRouteId(value) {
+    return typeof value === 'string' && /^[a-z0-9][a-z0-9._:-]{0,127}$/i.test(value);
+  }
+
+  function normalizeRouting(value) {
+    if (!isRecord(value) || value.version !== 1) return null;
+    if (!isRouteId(value.initialRouteId)) return null;
+    if (typeof value.rootSelector !== 'string' || !value.rootSelector.trim() || value.rootSelector.trim().length > 200) return null;
+    if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > 500) return null;
+    var ids = new Set();
+    var routeIds = new Set();
+    var items = [];
+    for (var index = 0; index < value.items.length; index += 1) {
+      var item = value.items[index];
+      if (!isRecord(item) || !isRouteId(item.id) || !isRouteId(item.routeId)) return null;
+      if (ids.has(item.id) || routeIds.has(item.routeId)) return null;
+      if (typeof item.text !== 'string' || !item.text.trim()) return null;
+      if (!Number.isInteger(item.level) || item.level < 1 || item.level > 6) return null;
+      if (item.targetId !== undefined && !isRouteId(item.targetId)) return null;
+      ids.add(item.id);
+      routeIds.add(item.routeId);
+      items.push({
+        id: item.id,
+        routeId: item.routeId,
+        targetId: item.targetId,
+        text: item.text,
+        level: item.level,
+      });
+    }
+    if (!routeIds.has(value.initialRouteId)) return null;
+    return {
+      version: 1,
+      initialRouteId: value.initialRouteId,
+      rootSelector: value.rootSelector,
+      items: items,
+    };
+  }
+
+  function routingMetadata() {
+    return {
+      version: routing.version,
+      initialRouteId: routing.initialRouteId,
+      rootSelector: routing.rootSelector,
+      items: routing.items.map(function (item) {
+        return {
+          id: item.id,
+          routeId: item.routeId,
+          targetId: item.targetId,
+          text: item.text,
+          level: item.level,
+        };
+      }),
+    };
   }
 
   function isHistoryRollback(value) {
@@ -96,6 +173,7 @@
       value.revisionId === revisionId &&
       value.surface === 'body' &&
       !value.notePageId &&
+      (value.routeId === undefined || isRouteId(value.routeId)) &&
       (value.tool === 'pen' || value.tool === 'highlighter') &&
       /^#[0-9a-f]{6}$/i.test(value.color) &&
       isFinite(value.size) &&
@@ -154,6 +232,16 @@
           typeof payload.historyInstanceId === 'string' && payload.historyInstanceId.length > 0;
       case 'NAVIGATE':
         return isRecord(payload) && typeof payload.id === 'string';
+      case 'ROUTE_NAVIGATE':
+        return isRecord(payload) &&
+          Object.keys(payload).every(function (key) {
+            return ['requestId', 'epoch', 'routeId', 'anchorId', 'targetId', 'source'].indexOf(key) >= 0;
+          }) &&
+          typeof payload.requestId === 'string' && payload.requestId.length > 0 && payload.requestId.length <= 128 &&
+          Number.isInteger(payload.epoch) && payload.epoch > 0 &&
+          isRouteId(payload.routeId) && isRouteId(payload.anchorId) &&
+          (payload.targetId === undefined || isRouteId(payload.targetId)) &&
+          (payload.source === 'parent' || payload.source === 'textbook');
       case 'RESTORE_PROGRESS':
         return isRecord(payload) && isFinite(payload.scrollY) && payload.scrollY >= 0 && isFinite(payload.ratio);
       case 'REQUEST_PROGRESS':
@@ -169,10 +257,11 @@
         return payload === undefined || isRecord(payload);
       case 'CLEAR':
         return isRecord(payload) &&
-          Object.keys(payload).every(function (key) { return key === 'persisted' || key === 'strokeIds'; }) &&
+          Object.keys(payload).every(function (key) { return key === 'persisted' || key === 'strokeIds' || key === 'routeId'; }) &&
           payload.persisted === true &&
           Array.isArray(payload.strokeIds) && payload.strokeIds.length <= 5000 &&
-          payload.strokeIds.every(function (id) { return typeof id === 'string' && id.length > 0; });
+          payload.strokeIds.every(function (id) { return typeof id === 'string' && id.length > 0; }) &&
+          (routing ? payload.routeId === activeRouteId : payload.routeId === undefined);
       default:
         return false;
     }
@@ -390,7 +479,10 @@
   }
 
   function createOverlay() {
-    if (overlay) return;
+    if (overlay) {
+      if (overlay.parentNode !== content) content.appendChild(overlay);
+      return;
+    }
     if (getComputedStyle(content).position === 'static') content.style.position = 'relative';
     overlay = createSvg('studyhtml-stroke-layer');
     overlay.style.position = 'absolute';
@@ -453,7 +545,8 @@
   }
 
   function applyInteractionMode() {
-    var writing = settings.mode === 'write';
+    var routedWritingBlocked = Boolean(routing && (!bootstrap.interactive || !routeReady || !routeWritingReady));
+    var writing = settings.mode === 'write' && !routedWritingBlocked;
     var touchAction = writing ? 'none' : settings.mode === 'smart' ? 'pan-y' : 'auto';
     document.documentElement.style.setProperty('touch-action', touchAction, 'important');
     document.body.style.setProperty('touch-action', touchAction, 'important');
@@ -485,7 +578,12 @@
   }
 
   function observeContentSize() {
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
     if (typeof ResizeObserver !== 'function') return;
+    if (!content) return;
     resizeObserver = new ResizeObserver(function () {
       diagnosticCount('resize');
       if (outlineOffsets && document.documentElement.scrollHeight !== outlineOffsetHeight) {
@@ -569,7 +667,8 @@
         candidate = candidate.parentElement;
       }
     }
-    if (!anchor || !content.contains(anchor)) return { id: '', rect: null };
+    if (!anchor || !content.contains(anchor) || (routing && anchor === content)) return { id: '', rect: null };
+    if (routing && !isRouteId(anchor.id)) return { id: '', rect: null };
     if (!anchor.id) anchor.id = createRuntimeAnchorId(anchor);
     anchor.setAttribute('data-studyhtml-anchor', anchor.id);
     return { id: anchor.id, rect: anchor.getBoundingClientRect() };
@@ -648,7 +747,7 @@
   function isAnchorVisible(anchorId) {
     if (!anchorId) return true;
     var anchor = document.getElementById(anchorId);
-    if (!anchor) return true;
+    if (!anchor) return !routing;
     return anchor.getClientRects().length > 0 && window.getComputedStyle(anchor).visibility !== 'hidden';
   }
 
@@ -712,6 +811,262 @@
 
   var strokes = [];
   var history = new handwriting.StrokeHistory();
+
+  function postRouteError(details, message) {
+    var payload = { message: message };
+    if (details) {
+      if (details.requestId !== undefined) payload.requestId = details.requestId;
+      if (details.epoch !== undefined) payload.epoch = details.epoch;
+      if (details.routeId !== undefined) payload.routeId = details.routeId;
+    }
+    post('ROUTE_ERROR', payload);
+  }
+
+  function flushRouterReady() {
+    if (!routerReadyPending || !ready || !port) return;
+    routerReadyPending = false;
+    post('ROUTER_READY', { version: 1 });
+  }
+
+  function announceRouterReady() {
+    routerReadyPending = true;
+    flushRouterReady();
+  }
+
+  function resetRouteHistory() {
+    history = new handwriting.StrokeHistory();
+    syncStrokes();
+    if (overlay && overlay.childNodes.length) overlay.textContent = '';
+    draftGroup = null;
+    renderAll();
+    historyState();
+  }
+
+  function clearRouteRequestTimeout(request) {
+    if (!request || !request.timeout) return;
+    clearTimeout(request.timeout);
+    request.timeout = 0;
+  }
+
+  function failCurrentRoute(message) {
+    var request = currentRouteRequest;
+    if (!request) return;
+    clearRouteRequestTimeout(request);
+    currentRouteRequest = null;
+    if (!request.controller.signal.aborted) request.controller.abort();
+    routeReady = false;
+    routeWritingReady = false;
+    routeProgressSuppressed = true;
+    activeRouteId = null;
+    activeRouteTargetId = null;
+    resetRouteHistory();
+    applyInteractionMode();
+    postRouteError(request.payload, message);
+  }
+
+  function validateRouteRequest(payload) {
+    var item = routeItemsByRouteId.get(payload.routeId);
+    if (!item) return '未知的动态路由。';
+    if (payload.anchorId !== item.id) return '动态路由的学习单元标识不匹配。';
+    if (item.targetId) {
+      if (payload.targetId !== item.targetId) return '动态路由的目标锚点不匹配。';
+    } else if (payload.targetId !== undefined) {
+      return '动态路由未声明目标锚点。';
+    }
+    return null;
+  }
+
+  function beginRouteNavigation(payload) {
+    if (!routing || !bootstrap.interactive || !routeAdapterRegistered || !routeAdapter) {
+      postRouteError(payload, '动态路由尚未注册或当前文档不允许路由导航。');
+      return;
+    }
+    if (payload.source === 'textbook' && (!pendingInternalRequestId || pendingInternalRequestId !== payload.requestId)) return;
+    var validationError = validateRouteRequest(payload);
+    if (validationError) {
+      postRouteError(payload, validationError);
+      return;
+    }
+    if (payload.epoch <= routeEpoch) return;
+    if (currentRouteRequest) {
+      clearRouteRequestTimeout(currentRouteRequest);
+      if (!currentRouteRequest.controller.signal.aborted) currentRouteRequest.controller.abort();
+    }
+    pendingInternalRequestId = null;
+    routeEpoch = payload.epoch;
+    routeReady = false;
+    routeWritingReady = false;
+    routeProgressSuppressed = true;
+    activeRouteId = null;
+    activeRouteTargetId = null;
+    outlineOffsets = null;
+    cancelActiveInput();
+    resetRouteHistory();
+    applyInteractionMode();
+    var controller = new AbortController();
+    var request = {
+      payload: payload,
+      controller: controller,
+      timeout: 0,
+    };
+    currentRouteRequest = request;
+    request.timeout = setTimeout(function () {
+      if (currentRouteRequest === request) failCurrentRoute('路由未在超时时间内就绪。');
+    }, 10000);
+    try {
+      var result = routeAdapter.navigate(payload.routeId, {
+        signal: controller.signal,
+        requestId: payload.requestId,
+        anchorId: payload.anchorId,
+        targetId: payload.targetId,
+      });
+      if (result && typeof result.then === 'function') {
+        result.then(null, function () {
+          if (currentRouteRequest === request) {
+            failCurrentRoute('动态路由导航失败。');
+          }
+        });
+      }
+    } catch (error) {
+      if (currentRouteRequest === request) {
+        failCurrentRoute('动态路由导航失败。');
+      }
+    }
+  }
+
+  function reportRouteReady(routeId, requestId) {
+    var request = currentRouteRequest;
+    if (!request || request.payload.requestId !== requestId || request.payload.routeId !== routeId) return;
+    if (!routing || !routeAdapter || !content) {
+      failCurrentRoute('动态路由运行环境无效。');
+      return;
+    }
+    var roots = document.querySelectorAll(routing.rootSelector);
+    if (roots.length !== 1 || roots[0] !== content || content !== routeRoot) {
+      failCurrentRoute('动态路由的稳定正文根容器无效。');
+      return;
+    }
+    var actualRouteId = '';
+    try {
+      actualRouteId = routeAdapter.getCurrentRouteId();
+    } catch (error) {
+      failCurrentRoute('无法确认动态路由的当前章节。');
+      return;
+    }
+    if (actualRouteId !== routeId) {
+      failCurrentRoute('教材报告的路由与实际渲染路由不一致。');
+      return;
+    }
+    if (request.payload.targetId) {
+      var target = document.getElementById(request.payload.targetId);
+      var targets = document.querySelectorAll('[id="' + request.payload.targetId + '"]');
+      if (!target || !content.contains(target) || targets.length !== 1 || !isAnchorVisible(target.id) || isInteractiveAnnotationTarget(target)) {
+        failCurrentRoute('动态路由的稳定正文锚点缺失或不可见。');
+        return;
+      }
+    }
+    clearRouteRequestTimeout(request);
+    currentRouteRequest = null;
+    activeRouteId = routeId;
+    activeRouteTargetId = request.payload.targetId || null;
+    routeReady = true;
+    routeWritingReady = false;
+    routeProgressSuppressed = true;
+    if (overlay && overlay.parentNode !== content) content.appendChild(overlay);
+    if (!overlay && settings.mode !== 'read') createOverlay();
+    overlayWidth = 0;
+    overlayHeight = 0;
+    if (overlay) updateOverlayViewBox();
+    markCollapsibleAnchors();
+    observeContentSize();
+    outlineOffsets = null;
+    applyInteractionMode();
+    scheduleRender();
+    post('ROUTE_READY', {
+      requestId: request.payload.requestId,
+      epoch: request.payload.epoch,
+      routeId: routeId,
+      anchorId: request.payload.anchorId,
+    });
+  }
+
+  function registerRouteAdapter(adapter) {
+    if (!routing || !bootstrap.interactive) {
+      postRouteError(null, '当前文档不提供动态路由接口。');
+      return;
+    }
+    if (routeAdapterRegistered) {
+      postRouteError(null, '动态路由适配器只能注册一次。');
+      return;
+    }
+    if (!isRecord(adapter) || typeof adapter.navigate !== 'function' || typeof adapter.getCurrentRouteId !== 'function') {
+      postRouteError(null, '动态路由适配器格式无效。');
+      return;
+    }
+    routeAdapter = adapter;
+    routeAdapterRegistered = true;
+    announceRouterReady();
+  }
+
+  function requestInternalRouteNavigation(routeId, targetId) {
+    if (!routing || !bootstrap.interactive || !routeAdapterRegistered) {
+      postRouteError(null, '动态路由尚未注册或当前文档不允许路由导航。');
+      return;
+    }
+    var item = routeItemsByRouteId.get(routeId);
+    if (!item) {
+      postRouteError({ routeId: routeId }, '未知的动态路由。');
+      return;
+    }
+    var resolvedTargetId = targetId === undefined ? item.targetId : targetId;
+    if (resolvedTargetId !== item.targetId) {
+      postRouteError({ routeId: routeId }, '动态路由的目标锚点不匹配。');
+      return;
+    }
+    var requestId = 'internal-' + (++internalRouteSequence);
+    pendingInternalRequestId = requestId;
+    post('ROUTE_CHANGE_REQUESTED', {
+      requestId: requestId,
+      routeId: routeId,
+      anchorId: item.id,
+      targetId: resolvedTargetId,
+    });
+  }
+
+  function prepareRoutedStrokes(incoming) {
+    if (!routing) return incoming;
+    if (!routeReady || !activeRouteId) return [];
+    return incoming.filter(function (stroke) {
+      var first = stroke.points[0];
+      var anchor = first && document.getElementById(first.anchor);
+      return stroke.routeId === activeRouteId &&
+        stroke.coordinateSpace === 'body-anchor-relative-v2' &&
+        first && isRouteId(first.anchor) &&
+        hasRoutedBodyAnchor(first.anchor) &&
+        stroke.points.every(function (point) { return point.anchor === first.anchor; });
+    });
+  }
+
+  function isInteractiveAnnotationTarget(element) {
+    return Boolean(element && element.closest(
+      'a, button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), ' +
+      '[role="button"], [role="link"], [data-studyhtml-no-annotation]',
+    ));
+  }
+
+  function hasRoutedBodyAnchor(anchorId) {
+    if (!routing || !routeReady || !activeRouteTargetId) return false;
+    var anchor = document.getElementById(anchorId);
+    var target = document.getElementById(activeRouteTargetId);
+    return Boolean(
+      anchor && target && content.contains(target) && target.contains(anchor) &&
+      !isInteractiveAnnotationTarget(anchor),
+    );
+  }
+
+  function isRoutedBodyAnchor(anchorId) {
+    return hasRoutedBodyAnchor(anchorId) && isAnchorVisible(anchorId);
+  }
 
   function syncStrokes() {
     strokes = history.list();
@@ -964,10 +1319,12 @@
     if (removed.length) {
       history.removeMany(removed.map(function (stroke) { return stroke.id; }));
       syncStrokes();
-      post('STROKES_DELETE', {
+      var deletion = {
         ids: removed.map(function (stroke) { return stroke.id; }),
         historyRollback: historyRollback(null),
-      });
+      };
+      if (routing) deletion.routeId = activeRouteId;
+      post('STROKES_DELETE', deletion);
       scheduleRender();
       historyState();
     }
@@ -1012,6 +1369,19 @@
   function onPointerDown(event) {
     if (updateLocked) return;
     if (!ready || !acceptedPointer(event)) return;
+    if (routing && (!bootstrap.interactive || !routeReady || !routeWritingReady)) return;
+    if (routing) {
+      var pointerTarget = event.target;
+      if (pointerTarget === inputLayer) {
+        var pointerCandidates = typeof document.elementsFromPoint === 'function'
+          ? document.elementsFromPoint(event.clientX, event.clientY)
+          : [document.elementFromPoint(event.clientX, event.clientY)];
+        pointerTarget = pointerCandidates.find(function (candidate) {
+          return candidate && candidate !== inputLayer && content.contains(candidate);
+        }) || null;
+      }
+      if (pointerTarget && isInteractiveAnnotationTarget(pointerTarget)) return;
+    }
     if (activeDraw || activeErase) return;
     diagnosticCount('pointerdown');
     diagnosticPointer(event);
@@ -1026,6 +1396,7 @@
     }
     diagnosticEvent('handwriting-start');
     var anchor = findAnchor(event.target, event.clientX, event.clientY);
+    if (routing && (!anchor.id || !anchor.rect || !isRoutedBodyAnchor(anchor.id))) return;
     var layout = {
       contentRect: getContentRect(),
       logicalWidth: settings.bodyLogicalWidth,
@@ -1042,7 +1413,9 @@
       color: settings.color,
       size: settings.size,
       opacity: settings.tool === 'highlighter' ? 0.35 : 1,
-      coordinateSpace: bootstrap.adapterPlan && bootstrap.adapterPlan.annotationMode === 'region'
+      coordinateSpace: routing
+        ? 'body-anchor-relative-v2'
+        : bootstrap.adapterPlan && bootstrap.adapterPlan.annotationMode === 'region'
         ? 'body-region-fixed-v1'
         : anchor.id && anchor.rect
           ? 'body-anchor-relative-v2'
@@ -1052,6 +1425,7 @@
       createdAt: now,
       updatedAt: now,
     };
+    if (routing) stroke.routeId = activeRouteId;
     activeDraw = { stroke: stroke, pointerId: event.pointerId, element: document.body, layout: layout };
     capturePointer(document.body, event.pointerId);
     scheduleDraftRender();
@@ -1129,8 +1503,9 @@
 
   function cacheOutlineOffsets() {
     outlineOffsetHeight = document.documentElement.scrollHeight;
-    outlineOffsets = outline.map(function (item) {
-      var element = document.getElementById(item.id);
+    var items = routing ? outline.filter(function (item) { return item.routeId === activeRouteId; }) : outline;
+    outlineOffsets = items.map(function (item) {
+      var element = document.getElementById(routing ? item.targetId || item.id : item.id);
       return {
         item: item,
         top: element ? element.getBoundingClientRect().top + window.scrollY : null,
@@ -1139,6 +1514,7 @@
   }
 
   function sendProgress() {
+    if (routing && (!routeReady || routeProgressSuppressed || !activeRouteId)) return;
     var documentHeight = document.documentElement.scrollHeight;
     diagnosticCount('scroll-height-read');
     if (!outlineOffsets || documentHeight !== outlineOffsetHeight) cacheOutlineOffsets();
@@ -1148,13 +1524,21 @@
       var entry = outlineOffsets[index];
       if (entry.top !== null && entry.top <= threshold) current = entry.item;
     }
+    if (!current && routing) {
+      current = outline.find(function (item) { return item.routeId === activeRouteId; }) || null;
+    }
     var maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    post('PROGRESS', {
+    var progress = {
       anchorId: current ? current.id : null,
       scrollY: window.scrollY,
       ratio: Math.max(0, Math.min(1, window.scrollY / maxScroll)),
       offset: 0,
-    });
+    };
+    if (routing) {
+      progress.routeId = activeRouteId;
+      progress.epoch = routeEpoch;
+    }
+    post('PROGRESS', progress);
   }
 
   function scheduleProgress() {
@@ -1230,13 +1614,19 @@
         setDiagnosticsEnabled(payload.enabled);
         break;
       case 'LOAD_STROKES':
-        history.replaceAll(payload.strokes.slice());
+        if (routing && !routeReady) break;
+        history.replaceAll(prepareRoutedStrokes(payload.strokes).slice());
         syncStrokes();
         renderAll();
         historyState();
         break;
       case 'SYNC_STROKES':
-        history.reconcile(payload.strokes.slice(), payload.affectedIds.slice(), payload.historyRollback);
+        if (routing && !routeReady) break;
+        history.reconcile(
+          prepareRoutedStrokes(payload.strokes).slice(),
+          payload.affectedIds.slice(),
+          payload.historyRollback,
+        );
         syncStrokes();
         renderAll();
         historyState();
@@ -1247,10 +1637,12 @@
         if (changes) {
           var rollback = historyRollback(message.type === 'UNDO' ? 'undo' : 'redo');
           if (changes.removed.length) {
-            post('STROKES_DELETE', {
+            var deletion = {
               ids: changes.removed.map(function (stroke) { return stroke.id; }),
               historyRollback: rollback,
-            });
+            };
+            if (routing) deletion.routeId = activeRouteId;
+            post('STROKES_DELETE', deletion);
           }
           if (changes.added.length) post('STROKES_COMMIT', { strokes: changes.added, historyRollback: rollback });
           scheduleRender();
@@ -1259,6 +1651,7 @@
         break;
       }
       case 'CLEAR': {
+        if (routing && (!routeReady || payload.routeId !== activeRouteId)) break;
         history.removeMany(payload.strokeIds);
         syncStrokes();
         scheduleRender();
@@ -1270,11 +1663,24 @@
         post('ACTIVE_INPUT_CANCELLED');
         break;
       case 'NAVIGATE': {
+        if (routing) {
+          postRouteError(null, '动态路由教材必须使用受控路由导航。');
+          break;
+        }
         var target = document.getElementById(payload.id) || document.querySelector('[data-studyhtml-anchor="' + payload.id + '"]');
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         break;
       }
+      case 'ROUTE_NAVIGATE':
+        beginRouteNavigation(payload);
+        break;
       case 'RESTORE_PROGRESS':
+        if (routing && (!routeReady || !activeRouteId)) break;
+        if (routing) {
+          routeProgressSuppressed = false;
+          routeWritingReady = isRoutedBodyAnchor(activeRouteTargetId);
+          applyInteractionMode();
+        }
         window.scrollTo({ top: payload.scrollY, behavior: 'auto' });
         scheduleRender();
         sendProgress();
@@ -1324,9 +1730,25 @@
   }
 
   function initialize() {
-    var rootSelector = bootstrap.adapterPlan && bootstrap.adapterPlan.rootSelector;
-    content = document.querySelector(rootSelector || 'main .page, main, article, [data-study-root], body');
-    restoreRuntimeAnchorIds(bootstrap.bodyStrokeAnchorIds);
+    if (routingDeclared && !routing) {
+      postRouteError(null, '动态路由清单无效，已停止初始化。');
+      return;
+    }
+    var rootSelector = routing
+      ? routing.rootSelector
+      : bootstrap.adapterPlan && bootstrap.adapterPlan.rootSelector;
+    if (routing) {
+      var roots = document.querySelectorAll(routing.rootSelector);
+      if (roots.length !== 1) {
+        postRouteError(null, '动态路由的稳定正文根容器必须唯一。');
+        return;
+      }
+      content = roots[0];
+      routeRoot = content;
+    } else {
+      content = document.querySelector(rootSelector || 'main .page, main, article, [data-study-root], body');
+    }
+    if (!routing) restoreRuntimeAnchorIds(bootstrap.bodyStrokeAnchorIds);
     markCollapsibleAnchors();
     outline = collectOutline();
     assignLegacyAnchors();
@@ -1336,7 +1758,8 @@
     applyInteractionMode();
     ready = true;
     renderAll();
-    post('READY', {
+    var readyPayload = {
+      adapter: bootstrap.adapter,
       runtimeVersion: runtimeVersion,
       title: document.title || bootstrap.title || '',
       outline: outline,
@@ -1345,8 +1768,11 @@
       }),
       mathCount: document.querySelectorAll('mjx-container').length,
       canvasCount: document.querySelectorAll('canvas').length,
-    });
+    };
+    if (routing) readyPayload.routing = routingMetadata();
+    post('READY', readyPayload);
     historyState();
+    flushRouterReady();
     if (diagnosticsEnabled) diagnosticEvent('runtime-ready');
     return Promise.resolve()
       .then(function () {
@@ -1404,7 +1830,18 @@
         diagnosticsEnabled: diagnosticsEnabled,
         settings: Object.assign({}, settings),
         strokes: JSON.parse(JSON.stringify(strokes)),
+        routeId: activeRouteId,
+        routeEpoch: routeEpoch,
+        routeReady: routeReady,
       };
     },
   };
+  if (routing && bootstrap.interactive) {
+    window.StudyHTMLRouter = {
+      register: registerRouteAdapter,
+    };
+    window.StudyHTMLRuntime.requestRouteNavigation = requestInternalRouteNavigation;
+    window.StudyHTMLRuntime.reportRouteReady = reportRouteReady;
+  }
+  window.dispatchEvent(new window.Event('studyhtml:runtime-ready'));
 })();

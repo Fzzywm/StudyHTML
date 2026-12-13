@@ -778,9 +778,10 @@ export default function App() {
     revisionId: string,
     surface: 'body' | 'note',
     notePageId?: string,
+    routeId?: string,
   ) => {
     await strokeCommitBatcher.flush();
-    await runDatabaseWrite(() => deleteStrokes(ids, documentId, revisionId, surface, notePageId));
+    await runDatabaseWrite(() => deleteStrokes(ids, documentId, revisionId, surface, notePageId, routeId));
   }, [runDatabaseWrite, strokeCommitBatcher]);
 
   const handleNotePageChange = useCallback(async (

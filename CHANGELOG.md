@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0-alpha
+
+### Added
+
+- Added `RoutedHTMLAdapter` for explicitly declared lazy HTML textbooks. Static route manifests provide the complete outline without executing textbook code or mounting every chapter.
+- Added controlled bidirectional navigation between the StudyHTML directory and the textbook directory, including request/epoch validation, cancellation, save barriers, readiness checks, and ten-second timeouts.
+- Added route-scoped body annotations, progress, eraser, undo/redo, and clearing. Strokes keep their original route identity across asynchronous saves, and missing or unsafe anchors fail closed.
+- Added current-route restoration after restart, stable learning-unit note-page association, and safe-mode limitations for dynamic textbooks.
+- Added a three-chapter synthetic routed textbook, protocol documentation, an adaptation guide, compatibility notes, and a MatePad acceptance checklist.
+
+### Compatibility
+
+- Kept Dexie v4 and all nine tables. Added optional `Stroke.routeId` and `ReadingProgress.routeId` fields without migrating existing documents.
+- Upgraded new backups to `studyhtml-backup` version 2 so old builds reject routed data explicitly instead of silently dropping route fields. Version 1 backups remain readable.
+- Kept application ID `com.studyhtml.app`, the long-term signing certificate, offline policy, iframe sandbox, CSP, native bridge, and network permissions. Version code increases from `2` to `3`.
+
+### Verification
+
+- Final automated counts, signed APK metadata, emulator smoke results, and remaining MatePad acceptance items are recorded in `docs/test-report.md` and the final delivery report.
+
 ## 0.6.1-alpha
 
 ### Fixed

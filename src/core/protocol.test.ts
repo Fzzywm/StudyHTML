@@ -150,6 +150,236 @@ describe('reader protocol', () => {
     expect(valid({ persisted: true, strokeIds: Array.from({ length: 5001 }, (_, index) => `stroke-${index}`) })).toBe(false);
   });
 
+  it('validates routed navigation and readiness messages with request and epoch identity', () => {
+    const sessionId = createSession();
+    const valid = (type: string, payload: unknown) => isProtocolMessage(
+      { v: 1, sessionId, type, payload },
+      sessionId,
+      [type as never],
+    );
+
+    expect(valid('ROUTER_READY', { version: 1 })).toBe(true);
+    expect(valid('ROUTER_READY', { version: 2 })).toBe(false);
+    expect(valid('ROUTER_READY', { version: 1, extra: true })).toBe(false);
+
+    expect(valid('ROUTE_CHANGE_REQUESTED', {
+      requestId: 'internal-1',
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+      targetId: 'chapter-2-content',
+    })).toBe(true);
+    expect(valid('ROUTE_CHANGE_REQUESTED', {
+      requestId: '',
+      routeId: 'chapter-2',
+    })).toBe(false);
+    expect(valid('ROUTE_CHANGE_REQUESTED', {
+      requestId: 'internal-1',
+      routeId: 'chapter-2',
+      targetId: 'chapter-2-content',
+    })).toBe(false);
+
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+      targetId: 'chapter-2-content',
+      source: 'parent',
+    })).toBe(true);
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'internal-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+      targetId: 'chapter-2-content',
+      source: 'textbook',
+    })).toBe(true);
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+      targetId: 'chapter-2-content',
+    })).toBe(false);
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+      targetId: 'chapter-2-content',
+      source: 'unknown',
+    })).toBe(false);
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'route-1',
+      epoch: 0,
+      routeId: 'chapter-2',
+    })).toBe(false);
+    expect(valid('ROUTE_NAVIGATE', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter/2',
+    })).toBe(false);
+
+    expect(valid('ROUTE_READY', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      anchorId: 'unit-chapter-2',
+    })).toBe(true);
+    expect(valid('ROUTE_READY', {
+      requestId: 'route-1',
+      epoch: 1.5,
+      routeId: 'chapter-2',
+    })).toBe(false);
+    expect(valid('ROUTE_READY', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+    })).toBe(false);
+
+    expect(valid('ROUTE_ERROR', { message: '路由超时' })).toBe(true);
+    expect(valid('ROUTE_ERROR', {
+      requestId: 'route-1',
+      epoch: 1,
+      routeId: 'chapter-2',
+      message: '路由超时',
+    })).toBe(true);
+    expect(valid('ROUTE_ERROR', { message: '' })).toBe(false);
+    expect(valid('ROUTE_ERROR', { message: '路由超时', html: '<private>正文</private>' })).toBe(false);
+  });
+
+  it('validates optional route identity on progress, deletion, clearing, and strokes', () => {
+    const sessionId = createSession();
+    const valid = (type: string, payload: unknown) => isProtocolMessage(
+      { v: 1, sessionId, type, payload },
+      sessionId,
+      [type as never],
+    );
+    const now = new Date().toISOString();
+    const stroke = {
+      id: 'routed-stroke',
+      documentId: 'doc',
+      revisionId: 'rev',
+      surface: 'body',
+      tool: 'pen',
+      color: '#112233',
+      size: 3,
+      opacity: 1,
+      coordinateSpace: 'body-anchor-relative-v2',
+      routeId: 'chapter-1',
+      points: [{ x: 0.2, y: 10, pressure: 0.5, anchor: 'paragraph-1' }],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    expect(valid('PROGRESS', {
+      anchorId: 'unit-chapter-1',
+      routeId: 'chapter-1',
+      epoch: 2,
+      scrollY: 100,
+      ratio: 0.1,
+    })).toBe(true);
+    expect(valid('PROGRESS', {
+      anchorId: null,
+      routeId: 'chapter/1',
+      scrollY: 100,
+      ratio: 0.1,
+    })).toBe(false);
+    expect(valid('PROGRESS', {
+      anchorId: null,
+      epoch: 0,
+      scrollY: 100,
+      ratio: 0.1,
+    })).toBe(false);
+    expect(valid('STROKES_DELETE', { ids: ['routed-stroke'], routeId: 'chapter-1' })).toBe(true);
+    expect(valid('STROKES_DELETE', { ids: ['routed-stroke'], routeId: '' })).toBe(false);
+    expect(valid('CLEAR', { persisted: true, strokeIds: ['routed-stroke'], routeId: 'chapter-1' })).toBe(true);
+    expect(valid('CLEAR', { persisted: true, strokeIds: ['routed-stroke'], routeId: '' })).toBe(false);
+    expect(valid('STROKE_COMMIT', { stroke })).toBe(true);
+    expect(valid('STROKE_COMMIT', { stroke: { ...stroke, routeId: 'chapter/1' } })).toBe(false);
+    expect(valid('STROKE_COMMIT', {
+      stroke: { ...stroke, points: [{ x: 0.2, y: 10, pressure: 0.5, anchor: 'bad anchor' }] },
+    })).toBe(false);
+    expect(valid('STROKE_COMMIT', {
+      stroke: {
+        ...stroke,
+        points: [
+          { x: 0.2, y: 10, pressure: 0.5, anchor: 'paragraph-1' },
+          { x: 0.3, y: 11, pressure: 0.5, anchor: 'paragraph-2' },
+        ],
+      },
+    })).toBe(false);
+    expect(valid('STROKE_COMMIT', {
+      stroke: { ...stroke, surface: 'note', notePageId: 'page', coordinateSpace: 'note-fixed-canvas-v1' },
+    })).toBe(false);
+  });
+
+  it('requires valid routing metadata when READY declares a routed adapter', () => {
+    const sessionId = createSession();
+    const ready = {
+      v: 1,
+      sessionId,
+      type: 'READY',
+      payload: {
+        title: 'Routed fixture',
+        adapter: 'routed',
+        outline: [{
+          id: 'unit-1',
+          routeId: 'chapter-1',
+          targetId: 'section-1',
+          text: '第一章',
+          level: 1,
+        }],
+        demos: [],
+        mathCount: 0,
+        canvasCount: 0,
+        routing: {
+          version: 1,
+          initialRouteId: 'chapter-1',
+          rootSelector: '#main-content',
+          items: [{
+            id: 'unit-1',
+            routeId: 'chapter-1',
+            targetId: 'section-1',
+            text: '第一章',
+            level: 1,
+          }],
+        },
+      },
+    };
+
+    expect(isProtocolMessage(ready, sessionId, ['READY'])).toBe(true);
+    expect(isProtocolMessage({
+      ...ready,
+      payload: { ...ready.payload, routing: undefined },
+    }, sessionId, ['READY'])).toBe(false);
+    expect(isProtocolMessage({
+      ...ready,
+      payload: { ...ready.payload, routing: { ...ready.payload.routing, initialRouteId: 'missing' } },
+    }, sessionId, ['READY'])).toBe(false);
+    expect(isProtocolMessage({
+      ...ready,
+      payload: { ...ready.payload, outline: [{ id: 'unit-1', text: '第一章', level: 1 }] },
+    }, sessionId, ['READY'])).toBe(false);
+  });
+
+  it('keeps legacy READY outline validation permissive for existing documents', () => {
+    const sessionId = createSession();
+    expect(isProtocolMessage({
+      v: 1,
+      sessionId,
+      type: 'READY',
+      payload: {
+        title: 'Legacy fixture',
+        adapter: 'standard',
+        outline: [{ id: '第一章', text: '旧文档标题', level: 9 }],
+        demos: [],
+        mathCount: 0,
+        canvasCount: 0,
+      },
+    }, sessionId, ['READY'])).toBe(true);
+  });
+
   it('validates update-preparation messages and active-input reporting', () => {
     const sessionId = createSession();
     const prepareType = 'PREPARE_UPDATE' as never;

@@ -1,12 +1,18 @@
 import { GenericHTMLAdapter } from './generic';
 import { LegacyNotebookAdapter } from './legacy';
+import { RoutedHTMLAdapter } from './routed';
 import { StandardAdapter } from './standard';
 import type { AdapterPlan, DocumentAdapter } from './types';
 
 export * from './types';
-export { GenericHTMLAdapter, LegacyNotebookAdapter, StandardAdapter };
+export { GenericHTMLAdapter, LegacyNotebookAdapter, RoutedHTMLAdapter, StandardAdapter };
 
-const adapters: DocumentAdapter[] = [new StandardAdapter(), new LegacyNotebookAdapter(), new GenericHTMLAdapter()];
+const adapters: DocumentAdapter[] = [
+  new RoutedHTMLAdapter(),
+  new StandardAdapter(),
+  new LegacyNotebookAdapter(),
+  new GenericHTMLAdapter(),
+];
 
 export function selectAdapter(doc: Document): DocumentAdapter {
   return adapters.find((adapter) => adapter.detect(doc)) || new GenericHTMLAdapter();

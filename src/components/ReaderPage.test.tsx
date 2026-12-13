@@ -1,7 +1,7 @@
 import { createRef, Profiler, type Ref } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AnnotationSurface, DocumentRevision, NotePage, ReadingProgress, ReaderSettings, Stroke, StudyDocument } from '../core/types';
+import type { AnnotationSurface, DocumentRevision, NotePage, OutlineItem, ReadingProgress, ReaderSettings, Stroke, StudyDocument } from '../core/types';
 import { DiagnosticsRecorder } from '../diagnostics/recorder';
 import { ReaderPage, type ReaderPageHandle } from './ReaderPage';
 
@@ -22,6 +22,7 @@ function renderReader(
       revisionId: string,
       surface: AnnotationSurface,
       notePageId?: string,
+      routeId?: string,
     ) => Promise<void>;
     onProgress?: (progress: ReadingProgress) => Promise<void>;
     onUnsavedChange?: (unsaved: boolean) => void;
@@ -36,6 +37,13 @@ function renderReader(
     diagnostics?: DiagnosticsRecorder;
     diagnosticsRecording?: boolean;
     readerRef?: Ref<ReaderPageHandle>;
+    adapter?: StudyDocument['adapter'];
+    trust?: StudyDocument['trust'];
+    revisionHtml?: string;
+    initialProgress?: ReadingProgress;
+    initialNavigationAnchor?: string | null;
+    navigationRequest?: { anchorId: string; requestId: number } | null;
+    onEnsureNotePages?: (outline: OutlineItem[]) => Promise<NotePage[]>;
   } = {},
 ) {
   vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
@@ -58,11 +66,11 @@ function renderReader(
     hash: 'hash',
     importedAt: now,
     updatedAt: now,
-    adapter: 'generic',
+    adapter: callbacks.adapter || 'generic',
     annotationMode: 'anchored',
     course: '未分类',
     compatibilityNotes: [],
-    trust: 'static',
+    trust: callbacks.trust || 'static',
     externalResources: [],
     stats: { headings: 1, demos: 0, canvases: 0, svgs: 0, scripts: 0 },
   };
@@ -70,7 +78,7 @@ function renderReader(
     id: 'rev',
     documentId: 'doc',
     hash: 'hash',
-    html: '<main><h1>Reader fixture</h1></main>',
+    html: callbacks.revisionHtml || '<main><h1>Reader fixture</h1></main>',
     createdAt: now,
   };
   const notePages: NotePage[] = callbacks.initialNotePages || [{
@@ -108,6 +116,9 @@ function renderReader(
       initialStrokes={callbacks.initialStrokes || []}
       initialNotePages={notePages}
       initialNotePageId={callbacks.initialNotePageId}
+      initialProgress={callbacks.initialProgress}
+      initialNavigationAnchor={callbacks.initialNavigationAnchor}
+      navigationRequest={callbacks.navigationRequest}
       settings={settings}
       error={error}
       onSettingsChange={() => undefined}
@@ -121,7 +132,7 @@ function renderReader(
       onUnsavedChange={callbacks.onUnsavedChange}
       diagnostics={callbacks.diagnostics}
       diagnosticsRecording={callbacks.diagnosticsRecording}
-      onEnsureNotePages={async () => notePages}
+        onEnsureNotePages={callbacks.onEnsureNotePages || (async () => notePages)}
         onNotePageChange={async () => undefined}
       />
     </Profiler>,
@@ -152,6 +163,50 @@ function runtimeBootstrap(iframe: HTMLIFrameElement) {
   return JSON.parse(parsed.getElementById('studyhtml-bootstrap')?.textContent || '{}') as {
     sessionId: string;
     nonce: string;
+  };
+}
+
+const routedOutline: OutlineItem[] = [
+  { id: 'unit-1', routeId: 'chapter-1', targetId: 'section-1', text: '第一章', level: 1 },
+  { id: 'unit-2', routeId: 'chapter-2', targetId: 'section-2', text: '第二章', level: 1 },
+  { id: 'unit-3', routeId: 'chapter-3', targetId: 'section-3', text: '第三章', level: 1 },
+];
+
+const routedMetadata = {
+  version: 1 as const,
+  initialRouteId: 'chapter-1',
+  rootSelector: '#main-content',
+  items: routedOutline,
+};
+
+function routedReadyPayload() {
+  return {
+    title: 'Reader fixture',
+    adapter: 'routed',
+    outline: routedOutline,
+    demos: [],
+    mathCount: 0,
+    canvasCount: 0,
+    routing: routedMetadata,
+  };
+}
+
+function routedStroke(id: string, routeId: string): Stroke {
+  const now = new Date().toISOString();
+  return {
+    id,
+    documentId: 'doc',
+    revisionId: 'rev',
+    surface: 'body',
+    tool: 'pen',
+    color: '#112233',
+    size: 3,
+    opacity: 1,
+    coordinateSpace: 'body-anchor-relative-v2',
+    routeId,
+    points: [{ x: 0.2, y: 10, pressure: 0.5, anchor: `${routeId}-paragraph` }],
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -198,6 +253,12 @@ function sendRuntimeMessage(
   } as MessageEvent);
 }
 
+function sentRuntimeMessages(runtimePort: ReturnType<typeof installRuntimePort>, type: string) {
+  return runtimePort.postMessage.mock.calls
+    .map(([message]) => message as { type?: string; payload?: unknown })
+    .filter((message) => message.type === type);
+}
+
 function notePointerEvent(type: string, clientX = 265, clientY = 390): Event {
   const event = new MouseEvent(type, {
     bubbles: true,
@@ -215,6 +276,441 @@ function notePointerEvent(type: string, clientX = 265, clientY = 390): Event {
 }
 
 describe('ReaderPage', () => {
+  it('waits for routed readiness before loading strokes or restoring the saved route', async () => {
+    const runtimePort = installRuntimePort();
+    const initialProgress: ReadingProgress = {
+      id: 'doc',
+      documentId: 'doc',
+      revisionId: 'rev',
+      anchorId: 'unit-2',
+      routeId: 'chapter-2',
+      scrollY: 240,
+      ratio: 0.2,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    renderReader(null, {
+      adapter: 'routed',
+      trust: 'interactive',
+      initialStrokes: [routedStroke('one', 'chapter-1'), routedStroke('two', 'chapter-2')],
+      initialProgress,
+    });
+    const sessionId = loadRuntime();
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(0);
+    expect(sentRuntimeMessages(runtimePort, 'RESTORE_PROGRESS')).toHaveLength(0);
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const navigation = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+      routeId: string;
+    };
+    expect(navigation).toMatchObject({ epoch: 1, routeId: 'chapter-2', anchorId: 'unit-2', source: 'parent' });
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: navigation.requestId,
+      epoch: navigation.epoch,
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+    }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(1));
+    expect((sentRuntimeMessages(runtimePort, 'LOAD_STROKES')[0].payload as { strokes: Stroke[] }).strokes)
+      .toEqual([expect.objectContaining({ id: 'two', routeId: 'chapter-2' })]);
+    expect(sentRuntimeMessages(runtimePort, 'RESTORE_PROGRESS')[0].payload)
+      .toEqual({ scrollY: 240, ratio: 0.2 });
+    expect(within(screen.getByTestId('toc-panel')).getByText('第二章')).toHaveClass('active');
+    expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存');
+  });
+
+  it('maps native directory navigation to routes and ignores late readiness receipts', async () => {
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive' });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    expect(sentRuntimeMessages(runtimePort, 'CANCEL_ACTIVE_INPUT')).toHaveLength(1);
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const second = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+      routeId: string;
+    };
+    expect(second).toMatchObject({ routeId: 'chapter-2', anchorId: 'unit-2', targetId: 'section-2', source: 'parent' });
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第三章'));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(2));
+    const third = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[1].payload as {
+      requestId: string;
+      epoch: number;
+      routeId: string;
+    };
+    expect(third.epoch).toBeGreaterThan(second.epoch);
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: second.requestId,
+      epoch: second.epoch,
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+    }));
+    expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(0);
+    expect(within(screen.getByTestId('toc-panel')).getByText('第二章')).not.toHaveClass('active');
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: third.requestId,
+      epoch: third.epoch,
+      routeId: 'chapter-3',
+      anchorId: 'unit-3',
+    }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(1));
+    expect(within(screen.getByTestId('toc-panel')).getByText('第三章')).toHaveClass('active');
+  });
+
+  it('routes textbook-initiated navigation through the same cancellation and save barrier', async () => {
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive' });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_CHANGE_REQUESTED', {
+      requestId: 'internal-9',
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+      targetId: 'section-2',
+    }));
+    expect(sentRuntimeMessages(runtimePort, 'CANCEL_ACTIVE_INPUT')).toHaveLength(1);
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(0);
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload).toMatchObject({
+      requestId: 'internal-9',
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+      targetId: 'section-2',
+      source: 'textbook',
+    });
+  });
+
+  it('ignores progress from another route or epoch and persists the active route identity', async () => {
+    vi.useFakeTimers();
+    const onProgress = vi.fn().mockResolvedValue(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive', onProgress });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await act(async () => { await Promise.resolve(); });
+    const navigation = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: navigation.requestId,
+      epoch: navigation.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+
+    act(() => {
+      sendRuntimeMessage(runtimePort, sessionId, 'PROGRESS', {
+        anchorId: 'unit-2', routeId: 'chapter-2', epoch: navigation.epoch, scrollY: 999, ratio: 0.9,
+      });
+      sendRuntimeMessage(runtimePort, sessionId, 'PROGRESS', {
+        anchorId: 'unit-1', routeId: 'chapter-1', epoch: navigation.epoch + 1, scrollY: 888, ratio: 0.8,
+      });
+      sendRuntimeMessage(runtimePort, sessionId, 'PROGRESS', {
+        anchorId: 'unit-1', routeId: 'chapter-1', epoch: navigation.epoch, scrollY: 120, ratio: 0.1,
+      });
+      vi.advanceTimersByTime(500);
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({
+      routeId: 'chapter-1', anchorId: 'unit-1', scrollY: 120, ratio: 0.1,
+    }));
+  });
+
+  it('scopes routed body clearing to the active route and forwards its route identity', async () => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, {
+      adapter: 'routed',
+      trust: 'interactive',
+      initialStrokes: [routedStroke('one', 'chapter-1'), routedStroke('two', 'chapter-2')],
+      onStrokesDelete: remove,
+    });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const navigation = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: navigation.requestId,
+      epoch: navigation.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+
+    fireEvent.click(screen.getByRole('button', { name: '清空当前批注' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '清空正文批注' })).getByRole('button', { name: '确认清空' }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(['one'], 'doc', 'rev', 'body', undefined, 'chapter-1'));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'CLEAR')[0].payload).toEqual({
+      persisted: true,
+      strokeIds: ['one'],
+      routeId: 'chapter-1',
+    }));
+  });
+
+  it('fails closed on a routed navigation error and ignores its late readiness receipt', async () => {
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive' });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const failed = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_ERROR', {
+      requestId: failed.requestId,
+      epoch: failed.epoch,
+      routeId: 'chapter-2',
+      message: '合成导航失败',
+    }));
+    expect(screen.getByRole('alert')).toHaveTextContent('合成导航失败');
+    expect(screen.getByTestId('reader-status')).toHaveTextContent('保存失败');
+    expect(screen.getByTestId('reader-page')).not.toHaveAttribute('data-route-id');
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: failed.requestId,
+      epoch: failed.epoch,
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+    }));
+    expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(0);
+    expect(screen.getByTestId('reader-page')).not.toHaveAttribute('data-route-id');
+  });
+
+  it('drains an asynchronous stroke save before switching and keeps its original route', async () => {
+    let resolveCommit!: () => void;
+    const commit = vi.fn(() => new Promise<void>((resolve) => {
+      resolveCommit = resolve;
+    }));
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive', onStrokesCommit: commit });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    const stroke = routedStroke('async-stroke', 'chapter-1');
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'STROKE_COMMIT', { stroke }));
+    expect(commit).toHaveBeenCalledWith([expect.objectContaining({ id: 'async-stroke', routeId: 'chapter-1' })]);
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(0);
+
+    await act(async () => resolveCommit());
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload).toMatchObject({
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts an old-route stroke commit that arrives during the navigation barrier', async () => {
+    const commit = vi.fn().mockResolvedValue(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive', onStrokesCommit: commit });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'STROKE_COMMIT', {
+      stroke: routedStroke('barrier-commit', 'chapter-1'),
+    }));
+    expect(commit).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'barrier-commit', routeId: 'chapter-1' }),
+    ]);
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload).toMatchObject({
+      routeId: 'chapter-2',
+      anchorId: 'unit-2',
+    });
+  });
+
+  it('accepts an old-route deletion that arrives during the navigation barrier', async () => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, {
+      adapter: 'routed',
+      trust: 'interactive',
+      initialStrokes: [routedStroke('barrier-delete', 'chapter-1')],
+      onStrokesDelete: remove,
+    });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+    runtimePort.postMessage.mockClear();
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'STROKES_DELETE', {
+      ids: ['barrier-delete'],
+      routeId: 'chapter-1',
+    }));
+    expect(remove).toHaveBeenCalledWith(['barrier-delete'], 'doc', 'rev', 'body', undefined, 'chapter-1');
+
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+  });
+
+  it('flushes the old route progress that arrives during the navigation barrier', async () => {
+    const progress = vi.fn().mockResolvedValue(undefined);
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'interactive', onProgress: progress });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    const initial = sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')[0].payload as {
+      requestId: string;
+      epoch: number;
+    };
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTE_READY', {
+      requestId: initial.requestId,
+      epoch: initial.epoch,
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+    }));
+    await waitFor(() => expect(screen.getByTestId('reader-status')).toHaveTextContent('已保存'));
+
+    fireEvent.click(within(screen.getByTestId('toc-panel')).getByText('第二章'));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'PROGRESS', {
+      anchorId: 'unit-1',
+      routeId: 'chapter-1',
+      epoch: initial.epoch,
+      scrollY: 123,
+      ratio: 0.12,
+    }));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ACTIVE_INPUT_CANCELLED', undefined));
+
+    await waitFor(() => expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(1));
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({
+      routeId: 'chapter-1',
+      anchorId: 'unit-1',
+      scrollY: 123,
+      ratio: 0.12,
+    }));
+  });
+
+  it('keeps routed safe mode readable without enabling navigation or body strokes', () => {
+    const runtimePort = installRuntimePort();
+    renderReader(null, { adapter: 'routed', trust: 'static' });
+    const sessionId = loadRuntime();
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'READY', routedReadyPayload()));
+    act(() => sendRuntimeMessage(runtimePort, sessionId, 'ROUTER_READY', { version: 1 }));
+
+    expect(screen.getByText(/动态导航.*正文书写|正文书写.*动态导航/)).toBeInTheDocument();
+    expect(sentRuntimeMessages(runtimePort, 'ROUTE_NAVIGATE')).toHaveLength(0);
+    expect(sentRuntimeMessages(runtimePort, 'LOAD_STROKES')).toHaveLength(0);
+    expect(within(screen.getByTestId('toc-panel')).getByText('第二章')).toBeDisabled();
+  });
+
   it('updates scroll progress without rerendering the reader in the same anchor', async () => {
     const onRender = vi.fn();
     const runtimePort = installRuntimePort();

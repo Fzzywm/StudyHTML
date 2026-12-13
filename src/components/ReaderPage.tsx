@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { buildDocumentCopy } from '../core/document';
+import { hasValidRoutedBodyAnchor } from '../core/routed-validation';
 import {
   createSession,
   isProtocolMessage,
@@ -52,6 +53,7 @@ import type {
 } from '../core/types';
 import { runtimeSource } from '../runtime/runtime-source';
 import type { HistoryRollback } from '../runtime/handwriting-core.js';
+import type { RoutedPlanMetadata } from '../core/adapters/types';
 import { HandwritingToolbar } from './HandwritingToolbar';
 import { NoteCanvas, type NoteCanvasHandle } from './NoteCanvas';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -78,6 +80,7 @@ interface ReaderPageProps {
     revisionId: string,
     surface: AnnotationSurface,
     notePageId?: string,
+    routeId?: string,
   ) => Promise<void>;
   onProgress: (progress: ReadingProgress) => Promise<void>;
   onEnsureNotePages: (outline: OutlineItem[]) => Promise<NotePage[]>;
@@ -107,10 +110,27 @@ type PendingClear = {
   notePageId?: string;
   notePageTitle?: string;
   strokeIds: string[];
+  routeId?: string;
+};
+
+type RouteNavigationRequest = {
+  requestId: string;
+  epoch: number;
+  source: 'parent' | 'textbook';
+  sourceRouteId?: string;
+  sourceEpoch?: number;
+  routeId: string;
+  anchorId: string;
+  targetId?: string;
+  progress?: ReadingProgress;
 };
 
 const inboundTypes: ProtocolType[] = [
   'READY',
+  'ROUTER_READY',
+  'ROUTE_CHANGE_REQUESTED',
+  'ROUTE_READY',
+  'ROUTE_ERROR',
   'PROGRESS',
   'STROKE_COMMIT',
   'STROKES_COMMIT',
@@ -238,6 +258,18 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     reject: (error: Error) => void;
     timeout: number;
   } | null>(null);
+  const activeInputCancellationPromiseRef = useRef<Promise<void> | null>(null);
+  const routingRef = useRef<RoutedPlanMetadata | null>(null);
+  const routeReadyRef = useRef(false);
+  const activeRouteIdRef = useRef<string | null>(null);
+  const routeEpochRef = useRef(0);
+  const routeNavigationGenerationRef = useRef(0);
+  const pendingRouteRef = useRef<RouteNavigationRequest | null>(null);
+  const routeNavigationTimerRef = useRef<number | null>(null);
+  const routerReadyTimerRef = useRef<number | null>(null);
+  const initialRouteStartedRef = useRef(false);
+  const initialProgressRestoredRef = useRef(false);
+  const handledNavigationRequestRef = useRef<number | null>(null);
   const finalSaveInputLockedRef = useRef(false);
   const progressFlushQueueRef = useRef<Promise<void>>(Promise.resolve());
   const resizingRef = useRef(false);
@@ -246,6 +278,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   const [runtimeListenerReady, setRuntimeListenerReady] = useState(false);
   const [ready, setReady] = useState(false);
   const readyRef = useRef(false);
+  const [routing, setRouting] = useState<RoutedPlanMetadata | null>(null);
+  const [routeReady, setRouteReady] = useState(false);
+  const [activeRouteId, setActiveRouteId] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
@@ -509,12 +544,23 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   }, [postToRuntime]);
 
   const commitBodyStrokes = useCallback((incoming: Stroke[], rollback?: HistoryRollback) => {
+    const acceptedRouteId = routeReadyRef.current
+      ? activeRouteIdRef.current
+      : pendingRouteRef.current?.sourceRouteId;
     const valid = incoming.filter((stroke) =>
       stroke.documentId === document.id &&
       stroke.revisionId === revision.id &&
       stroke.surface === 'body' &&
-      !stroke.notePageId,
+      !stroke.notePageId &&
+      (routingRef.current
+        ? Boolean(acceptedRouteId) &&
+          stroke.routeId === acceptedRouteId &&
+          hasValidRoutedBodyAnchor(stroke)
+        : stroke.routeId === undefined),
     );
+    if (incoming.length && valid.length !== incoming.length) {
+      setRuntimeError('正文笔划的路由、版本身份或稳定锚点无效，已拒绝写入。');
+    }
     if (!valid.length) return;
     const ids = valid.map((stroke) => stroke.id);
     const mutation = beginStrokeMutation(ids);
@@ -543,14 +589,28 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     });
   }, [beginStrokeMutation, currentStrokeIds, document.id, onStrokesCommit, performWrite, postToRuntime, recordPersistedStrokeVersion, revision.id, rollbackBodyStrokes]);
 
-  const deleteBodyStrokes = useCallback((ids: string[], rollback?: HistoryRollback) => {
-    const known = new Set(bodyStrokesRef.current.map((stroke) => stroke.id));
+  const deleteBodyStrokes = useCallback((ids: string[], rollback?: HistoryRollback, expectedRouteId?: string) => {
+    const acceptedRouteId = routeReadyRef.current
+      ? activeRouteIdRef.current
+      : pendingRouteRef.current?.sourceRouteId;
+    const known = new Set(bodyStrokesRef.current
+      .filter((stroke) => !routingRef.current || (
+        Boolean(acceptedRouteId) &&
+        expectedRouteId !== undefined &&
+        acceptedRouteId === expectedRouteId &&
+        stroke.routeId === expectedRouteId &&
+        stroke.routeId === acceptedRouteId
+      ))
+      .map((stroke) => stroke.id));
     const valid = [...new Set(ids)].filter((id) => known.has(id));
     if (!valid.length) return Promise.resolve(false);
     const mutation = beginStrokeMutation(valid);
     const next = bodyStrokesRef.current.filter((stroke) => !valid.includes(stroke.id));
     bodyStrokesRef.current = next;
-    return performWrite(() => onStrokesDelete(valid, document.id, revision.id, 'body')).then((saved) => {
+    return performWrite(() => routingRef.current
+      ? onStrokesDelete(valid, document.id, revision.id, 'body', undefined, expectedRouteId)
+      : onStrokesDelete(valid, document.id, revision.id, 'body'),
+    ).then((saved) => {
       if (saved) {
         const persistedIds = new Set(valid.filter((id) => recordPersistedStrokeVersion(id, mutation)));
         persistedBodyStrokesRef.current = persistedBodyStrokesRef.current.filter((stroke) => !persistedIds.has(stroke.id));
@@ -574,6 +634,157 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     });
   }, [beginStrokeMutation, currentStrokeIds, document.id, onStrokesDelete, performWrite, postToRuntime, recordPersistedStrokeVersion, revision.id, rollbackBodyStrokes]);
 
+  const cancelRuntimeActiveInput = useCallback(() => {
+    if (!readyRef.current || !portRef.current) {
+      return Promise.reject(new Error('正文仍在载入或通信不可用，请稍后重试。'));
+    }
+    if (activeInputCancellationPromiseRef.current) {
+      return activeInputCancellationPromiseRef.current;
+    }
+    const promise = new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        activeInputCancellationRef.current = null;
+        reject(new Error('正文未确认活动输入已取消，请稍后重试。'));
+      }, 3000);
+      activeInputCancellationRef.current = { resolve, reject, timeout };
+      postToRuntime('CANCEL_ACTIVE_INPUT');
+    });
+    activeInputCancellationPromiseRef.current = promise;
+    const clear = () => {
+      if (activeInputCancellationPromiseRef.current === promise) {
+        activeInputCancellationPromiseRef.current = null;
+      }
+    };
+    void promise.then(clear, clear);
+    return promise;
+  }, [postToRuntime]);
+
+  const failRouteNavigation = useCallback((message: string) => {
+    routeNavigationGenerationRef.current += 1;
+    if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
+    routeNavigationTimerRef.current = null;
+    pendingRouteRef.current = null;
+    routeReadyRef.current = false;
+    activeRouteIdRef.current = null;
+    setRouteReady(false);
+    setActiveRouteId(null);
+    setActiveAnchor(null);
+    postToRuntime('SET_MODE', { mode: 'read' });
+    setRuntimeError(message);
+    setSaveStatus('error');
+  }, [postToRuntime]);
+
+  const completeRouteNavigation = useCallback((request: RouteNavigationRequest) => {
+    if (pendingRouteRef.current !== request) return;
+    if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
+    routeNavigationTimerRef.current = null;
+    pendingRouteRef.current = null;
+    const item = routingRef.current?.items.find((candidate) => candidate.routeId === request.routeId);
+    if (!item) {
+      failRouteNavigation('目标动态路由不在教材清单中。');
+      return;
+    }
+    activeRouteIdRef.current = request.routeId;
+    routeReadyRef.current = true;
+    activeAnchorRef.current = item.id;
+    setActiveRouteId(request.routeId);
+    setRouteReady(true);
+    setActiveAnchor(item.id);
+    postToRuntime('LOAD_STROKES', {
+      strokes: bodyStrokesRef.current.filter((stroke) =>
+        stroke.surface === 'body' && stroke.routeId === request.routeId,
+      ),
+    });
+    const restore = request.progress && !initialProgressRestoredRef.current
+      ? request.progress
+      : { scrollY: 0, ratio: 0 };
+    postToRuntime('RESTORE_PROGRESS', { scrollY: restore.scrollY, ratio: restore.ratio });
+    initialProgressRestoredRef.current = true;
+    postToRuntime('SET_MODE', { mode: settings.mode });
+    setSaveStatus(writeFailedRef.current ? 'error' : pendingWritesRef.current > 0 ? 'saving' : 'saved');
+  }, [failRouteNavigation, postToRuntime, settings.mode]);
+
+  const requestRouteNavigation = useCallback(async (
+    routeId: string,
+    anchorId?: string,
+    targetId?: string,
+    requestId?: string,
+    progress?: ReadingProgress,
+    source: 'parent' | 'textbook' = 'parent',
+  ) => {
+    const metadata = routingRef.current;
+    if (!metadata || document.trust !== 'interactive') {
+      setRuntimeError('当前文档不允许动态路由导航。');
+      return;
+    }
+    if (!readyRef.current || !portRef.current) {
+      setRuntimeError('正文仍在载入或通信不可用，无法切换动态路由。');
+      return;
+    }
+    const item = metadata.items.find((candidate) => candidate.routeId === routeId);
+    if (!item) {
+      failRouteNavigation('目标动态路由不在教材清单中。');
+      return;
+    }
+    if (anchorId !== undefined && anchorId !== item.id) {
+      failRouteNavigation('动态路由的学习单元标识不匹配。');
+      return;
+    }
+    if (item.targetId !== targetId) {
+      failRouteNavigation('动态路由的目标锚点不匹配。');
+      return;
+    }
+    const shouldCancelInput = routeReadyRef.current;
+    const sourceRouteId = activeRouteIdRef.current || pendingRouteRef.current?.sourceRouteId;
+    const sourceEpoch = routeReadyRef.current
+      ? routeEpochRef.current
+      : pendingRouteRef.current?.sourceEpoch;
+    const generation = ++routeNavigationGenerationRef.current;
+    const epoch = ++routeEpochRef.current;
+    const request: RouteNavigationRequest = {
+      requestId: requestId || `parent-${epoch}`,
+      epoch,
+      source,
+      sourceRouteId,
+      sourceEpoch,
+      routeId,
+      anchorId: item.id,
+      ...(item.targetId === undefined ? {} : { targetId: item.targetId }),
+      ...(progress ? { progress } : {}),
+    };
+    if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
+    routeNavigationTimerRef.current = null;
+    pendingRouteRef.current = request;
+    routeReadyRef.current = false;
+    setRouteReady(false);
+    setRuntimeError(null);
+    postToRuntime('SET_MODE', { mode: 'read' });
+    try {
+      if (shouldCancelInput) await cancelRuntimeActiveInput();
+      if (generation !== routeNavigationGenerationRef.current) return;
+      const flushed = await flushProgress(false);
+      if (!flushed) throw new Error('旧路由保存尚未完成，已取消路由切换。');
+      if (generation !== routeNavigationGenerationRef.current) return;
+      postToRuntime('ROUTE_NAVIGATE', {
+        requestId: request.requestId,
+        epoch: request.epoch,
+        source: request.source,
+        routeId: request.routeId,
+        anchorId: request.anchorId,
+        ...(request.targetId === undefined ? {} : { targetId: request.targetId }),
+      });
+      routeNavigationTimerRef.current = window.setTimeout(() => {
+        if (pendingRouteRef.current === request) {
+          failRouteNavigation('路由未在超时时间内就绪，正文书写保持关闭。');
+        }
+      }, 10000);
+    } catch (error) {
+      if (generation === routeNavigationGenerationRef.current) {
+        failRouteNavigation(error instanceof Error ? error.message : '动态路由切换失败。');
+      }
+    }
+  }, [cancelRuntimeActiveInput, document.trust, failRouteNavigation, flushProgress, postToRuntime]);
+
   const handleRuntimeMessage = useCallback(
     (value: unknown) => {
       if (!isProtocolMessage(value, sessionId, inboundTypes)) return;
@@ -581,37 +792,159 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       const payload = (value.payload || {}) as Record<string, unknown>;
       switch (value.type) {
         case 'READY': {
+          const advertisedAdapter = payload.adapter ?? document.adapter;
+          if (advertisedAdapter !== document.adapter) {
+            setRuntimeError('教材运行环境报告的适配器与导入记录不一致，已拒绝加载批注。');
+            setSaveStatus('error');
+            break;
+          }
+          const nextRouting = advertisedAdapter === 'routed'
+            ? payload.routing as RoutedPlanMetadata
+            : null;
+          if (advertisedAdapter === 'routed' && !nextRouting) {
+            setRuntimeError('动态路由教材缺少有效路由清单，已拒绝加载批注。');
+            setSaveStatus('error');
+            break;
+          }
+          routingRef.current = nextRouting;
+          setRouting(nextRouting);
           readyRef.current = true;
           diagnostics?.mark('reader-ready');
           const nextOutline = (payload.outline as OutlineItem[]) || [];
           setOutline(nextOutline);
-          setActiveAnchor(normalizedAnchor(initialProgress?.anchorId || nextOutline[0]?.id || null));
+          if (nextRouting) {
+            activeAnchorRef.current = null;
+            setActiveAnchor(null);
+            if (document.trust === 'interactive') {
+              if (routerReadyTimerRef.current) window.clearTimeout(routerReadyTimerRef.current);
+              routerReadyTimerRef.current = window.setTimeout(() => {
+                routerReadyTimerRef.current = null;
+                if (!initialRouteStartedRef.current) {
+                  failRouteNavigation('教材未在超时时间内注册动态路由器，正文书写保持关闭。');
+                }
+              }, 10000);
+            }
+          } else {
+            setActiveAnchor(normalizedAnchor(initialProgress?.anchorId || nextOutline[0]?.id || null));
+          }
           void onEnsureNotePages(nextOutline).then(setNotePages).catch((error: unknown) => {
             setRuntimeError(error instanceof Error ? error.message : '无法创建分页笔记。');
           });
           setReady(true);
           setSaveStatus(writeFailedRef.current ? 'error' : pendingWritesRef.current > 0 ? 'saving' : 'saved');
-          postToRuntime('SET_MODE', { mode: settings.mode });
+          postToRuntime('SET_MODE', { mode: nextRouting ? 'read' : settings.mode });
           postToRuntime('SET_TOOL', { tool: settings.tool });
           postToRuntime('SET_COLOR', { color: settings.color });
           postToRuntime('SET_SIZE', { size: settings.size });
           postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
           postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
-          postToRuntime('LOAD_STROKES', { strokes: bodyStrokesRef.current });
-          if (initialProgress) {
-            postToRuntime('RESTORE_PROGRESS', {
-              scrollY: initialProgress.scrollY,
-              ratio: initialProgress.ratio,
-            });
+          if (!nextRouting) {
+            postToRuntime('LOAD_STROKES', { strokes: bodyStrokesRef.current });
+            if (initialProgress) {
+              postToRuntime('RESTORE_PROGRESS', {
+                scrollY: initialProgress.scrollY,
+                ratio: initialProgress.ratio,
+              });
+            }
+            if (initialNavigationAnchor && initialNavigationAnchor !== 'document') {
+              postToRuntime('NAVIGATE', { id: initialNavigationAnchor });
+              setActiveAnchor(initialNavigationAnchor);
+            }
           }
-          if (initialNavigationAnchor && initialNavigationAnchor !== 'document') {
-            postToRuntime('NAVIGATE', { id: initialNavigationAnchor });
-            setActiveAnchor(initialNavigationAnchor);
+          break;
+        }
+        case 'ROUTER_READY': {
+          const metadata = routingRef.current;
+          if (!metadata || document.trust !== 'interactive' || initialRouteStartedRef.current) break;
+          if (routerReadyTimerRef.current) window.clearTimeout(routerReadyTimerRef.current);
+          routerReadyTimerRef.current = null;
+          initialRouteStartedRef.current = true;
+          const navigationItem = initialNavigationAnchor && initialNavigationAnchor !== 'document'
+            ? metadata.items.find((item) => item.id === initialNavigationAnchor || item.routeId === initialNavigationAnchor)
+            : undefined;
+          const progressItem = initialProgress?.routeId
+            ? metadata.items.find((item) => item.routeId === initialProgress.routeId)
+            : undefined;
+          const item = navigationItem || progressItem || metadata.items.find((candidate) =>
+            candidate.routeId === metadata.initialRouteId,
+          );
+          if (!item?.routeId) {
+            failRouteNavigation('动态路由清单缺少可用的初始路由。');
+            break;
           }
+          void requestRouteNavigation(
+            item.routeId,
+            item.id,
+            item.targetId,
+            `initial-${routeEpochRef.current + 1}`,
+            progressItem && item.routeId === progressItem.routeId ? initialProgress : undefined,
+          );
+          break;
+        }
+        case 'ROUTE_CHANGE_REQUESTED': {
+          if (!routingRef.current || document.trust !== 'interactive') break;
+          void requestRouteNavigation(
+            String(payload.routeId),
+            payload.anchorId === undefined ? undefined : String(payload.anchorId),
+            payload.targetId === undefined ? undefined : String(payload.targetId),
+            String(payload.requestId),
+            undefined,
+            'textbook',
+          );
+          break;
+        }
+        case 'ROUTE_READY': {
+          const request = pendingRouteRef.current;
+          if (
+            !request ||
+            request.requestId !== payload.requestId ||
+            request.epoch !== payload.epoch ||
+            request.routeId !== payload.routeId ||
+            request.anchorId !== payload.anchorId
+          ) break;
+          completeRouteNavigation(request);
+          break;
+        }
+        case 'ROUTE_ERROR': {
+          const request = pendingRouteRef.current;
+          if (payload.requestId !== undefined) {
+            if (
+              !request ||
+              request.requestId !== payload.requestId ||
+              request.epoch !== payload.epoch
+            ) break;
+          }
+          failRouteNavigation(String(payload.message || '动态路由导航失败。'));
           break;
         }
         case 'PROGRESS': {
           if (finalSaveInputLockedRef.current) break;
+          let progressRouteId: string | null = activeRouteIdRef.current || null;
+          if (routingRef.current) {
+            const pendingSource = pendingRouteRef.current;
+            const acceptingSourceProgress = !routeReadyRef.current &&
+              pendingSource?.sourceRouteId !== undefined &&
+              pendingSource.sourceEpoch !== undefined &&
+              payload.routeId === pendingSource.sourceRouteId &&
+              payload.epoch === pendingSource.sourceEpoch;
+            const expectedRouteId = acceptingSourceProgress
+              ? pendingSource.sourceRouteId
+              : activeRouteIdRef.current;
+            const expectedEpoch = acceptingSourceProgress
+              ? pendingSource.sourceEpoch
+              : routeEpochRef.current;
+            progressRouteId = expectedRouteId || null;
+            const item = routingRef.current.items.find((candidate) =>
+              candidate.routeId === expectedRouteId,
+            );
+            if (
+              (!routeReadyRef.current && !acceptingSourceProgress) ||
+              payload.routeId !== expectedRouteId ||
+              payload.epoch !== expectedEpoch ||
+              !item ||
+              payload.anchorId !== item.id
+            ) break;
+          }
           const anchorId = typeof payload.anchorId === 'string' ? payload.anchorId : null;
           const scrollY = Number(payload.scrollY) || 0;
           const ratio = Number(payload.ratio) || 0;
@@ -627,6 +960,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             documentId: document.id,
             revisionId: revision.id,
             anchorId,
+            ...(routingRef.current && progressRouteId
+              ? { routeId: progressRouteId }
+              : {}),
             scrollY,
             ratio,
             offset: 0,
@@ -648,11 +984,21 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
         }
         case 'STROKE_DELETE': {
           const id = String(payload.id);
-          deleteBodyStrokes([id], payload.historyRollback as HistoryRollback | undefined);
+          if (routingRef.current && payload.routeId !== activeRouteIdRef.current) break;
+          deleteBodyStrokes(
+            [id],
+            payload.historyRollback as HistoryRollback | undefined,
+            payload.routeId === undefined ? undefined : String(payload.routeId),
+          );
           break;
         }
         case 'STROKES_DELETE': {
-          deleteBodyStrokes(payload.ids as string[], payload.historyRollback as HistoryRollback | undefined);
+          if (routingRef.current && payload.routeId !== activeRouteIdRef.current) break;
+          deleteBodyStrokes(
+            payload.ids as string[],
+            payload.historyRollback as HistoryRollback | undefined,
+            payload.routeId === undefined ? undefined : String(payload.routeId),
+          );
           break;
         }
         case 'HISTORY_CHANGED':
@@ -693,7 +1039,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
         }
       }
     },
-    [commitBodyStrokes, deleteBodyStrokes, diagnostics, document.id, flushProgress, initialProgress, onEnsureNotePages, performWrite, postToRuntime, revision.id, sessionId, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool],
+    [commitBodyStrokes, completeRouteNavigation, deleteBodyStrokes, diagnostics, document.id, document.trust, failRouteNavigation, flushProgress, initialNavigationAnchor, initialProgress, onEnsureNotePages, performWrite, postToRuntime, requestRouteNavigation, revision.id, sessionId, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool],
   );
 
   const handleRuntimeHello = useCallback((event: MessageEvent) => {
@@ -721,6 +1067,16 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     if (communicationRevokedRef.current) return;
     communicationRevokedRef.current = true;
     handshakeClosedRef.current = true;
+    routeNavigationGenerationRef.current += 1;
+    if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
+    routeNavigationTimerRef.current = null;
+    if (routerReadyTimerRef.current) window.clearTimeout(routerReadyTimerRef.current);
+    routerReadyTimerRef.current = null;
+    pendingRouteRef.current = null;
+    routeReadyRef.current = false;
+    activeRouteIdRef.current = null;
+    setRouteReady(false);
+    setActiveRouteId(null);
     if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
     handshakeTimerRef.current = null;
     if (finalSavePreparationRef.current) {
@@ -733,6 +1089,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       activeInputCancellationRef.current.reject(new Error('文档通信已撤销，无法确认活动输入已取消。'));
       activeInputCancellationRef.current = null;
     }
+    activeInputCancellationPromiseRef.current = null;
     if (portRef.current) portRef.current.onmessage = null;
     portRef.current?.close();
     portRef.current = null;
@@ -809,19 +1166,37 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
 
   useEffect(() => {
     if (!ready) return;
-    postToRuntime('SET_MODE', { mode: settings.mode });
+    const routedWritingBlocked = Boolean(
+      routingRef.current && (document.trust !== 'interactive' || !routeReadyRef.current),
+    );
+    postToRuntime('SET_MODE', { mode: routedWritingBlocked ? 'read' : settings.mode });
     postToRuntime('SET_TOOL', { tool: settings.tool });
     postToRuntime('SET_COLOR', { color: settings.color });
     postToRuntime('SET_SIZE', { size: settings.size });
     postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
     postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
-  }, [postToRuntime, ready, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool]);
+  }, [document.trust, postToRuntime, ready, routeReady, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool]);
 
   useEffect(() => {
     if (!ready || !navigationRequest || navigationRequest.anchorId === 'document') return;
+    if (handledNavigationRequestRef.current === navigationRequest.requestId) return;
+    if (routingRef.current) {
+      if (document.trust !== 'interactive' || !routeReadyRef.current) return;
+      const item = routingRef.current.items.find((candidate) =>
+        candidate.id === navigationRequest.anchorId || candidate.routeId === navigationRequest.anchorId,
+      );
+      if (!item?.routeId) {
+        setRuntimeError('请求的目录锚点不属于当前动态路由教材。');
+        return;
+      }
+      handledNavigationRequestRef.current = navigationRequest.requestId;
+      void requestRouteNavigation(item.routeId, item.id, item.targetId);
+      return;
+    }
+    handledNavigationRequestRef.current = navigationRequest.requestId;
     postToRuntime('NAVIGATE', { id: navigationRequest.anchorId });
     setActiveAnchor(navigationRequest.anchorId);
-  }, [navigationRequest, postToRuntime, ready]);
+  }, [document.trust, navigationRequest, postToRuntime, ready, requestRouteNavigation, routeReady]);
 
   useEffect(() => {
     if (!outline.length) return;
@@ -853,11 +1228,18 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     () => () => {
       if (handshakeTimerRef.current) window.clearTimeout(handshakeTimerRef.current);
       if (documentConfirmationRef.current) window.clearTimeout(documentConfirmationRef.current.timeout);
+      if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
+      routeNavigationTimerRef.current = null;
+      if (routerReadyTimerRef.current) window.clearTimeout(routerReadyTimerRef.current);
+      routerReadyTimerRef.current = null;
+      routeNavigationGenerationRef.current += 1;
+      pendingRouteRef.current = null;
       if (activeInputCancellationRef.current) {
         window.clearTimeout(activeInputCancellationRef.current.timeout);
         activeInputCancellationRef.current.reject(new Error('阅读器已关闭，无法确认活动输入已取消。'));
         activeInputCancellationRef.current = null;
       }
+      activeInputCancellationPromiseRef.current = null;
       portRef.current?.close();
       portRef.current = null;
       void flushProgress();
@@ -1039,17 +1421,27 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   }
 
   function handleUndo() {
-    if (surface === 'body') postToRuntime('UNDO');
+    if (surface === 'body') {
+      if (routingRef.current && !routeReadyRef.current) return;
+      postToRuntime('UNDO');
+    }
     else noteCanvasRef.current?.undo();
   }
 
   function handleRedo() {
-    if (surface === 'body') postToRuntime('REDO');
+    if (surface === 'body') {
+      if (routingRef.current && !routeReadyRef.current) return;
+      postToRuntime('REDO');
+    }
     else noteCanvasRef.current?.redo();
   }
 
   function currentSurfaceStrokeIds(target: PendingClear): string[] {
-    if (target.surface === 'body') return bodyStrokesRef.current.map((stroke) => stroke.id);
+    if (target.surface === 'body') {
+      return bodyStrokesRef.current
+        .filter((stroke) => !routingRef.current || stroke.routeId === target.routeId)
+        .map((stroke) => stroke.id);
+    }
     return noteStrokesRef.current
       .filter((stroke) => stroke.notePageId === target.notePageId)
       .map((stroke) => stroke.id);
@@ -1057,6 +1449,12 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
 
   function requestClear() {
     if (pendingClear || clearBusyRef.current) return;
+    if (routingRef.current && surface === 'body' && (
+      document.trust !== 'interactive' || !routeReadyRef.current || !activeRouteIdRef.current
+    )) {
+      setRuntimeError('当前动态路由尚未就绪，正文清空暂不可用。');
+      return;
+    }
     const notePage = surface === 'note'
       ? notePages.find((page) => page.id === activeNotePageId)
       : undefined;
@@ -1069,8 +1467,13 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       notePageId: surface === 'note' ? activeNotePageId : undefined,
       notePageTitle: notePage?.title,
       strokeIds: [],
+      routeId: routingRef.current && surface === 'body' ? activeRouteIdRef.current || undefined : undefined,
     };
     target.strokeIds = currentSurfaceStrokeIds(target);
+    if (target.surface === 'body' && target.strokeIds.length > 5000) {
+      setRuntimeError('当前路由正文批注超过 5000 条，已取消整批清空以避免消息超限。请分批处理。');
+      return;
+    }
     setClearError(null);
     setPendingClear(target);
   }
@@ -1080,6 +1483,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       return '文档或版本已切换，未执行清空。';
     }
     if (target.surface !== surface) return '批注表面已切换，未执行清空。';
+    if (target.surface === 'body' && routingRef.current && (
+      !routeReadyRef.current || !target.routeId || target.routeId !== activeRouteIdRef.current
+    )) return '正文路由已切换或尚未就绪，未执行清空。';
     if (target.surface === 'note') {
       if (!activeNotePageId || target.notePageId !== activeNotePageId) return '笔记页已切换，未执行清空。';
       if (!notePages.some((page) => page.id === target.notePageId)) return '目标笔记页已不存在，未执行清空。';
@@ -1100,20 +1506,6 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     const hasNewFailure = (Object.keys(failuresBefore) as Array<keyof typeof failuresBefore>)
       .some((kind) => writeFailuresRef.current[kind] > failuresBefore[kind]);
     return pendingWritesRef.current === 0 && !hasNewFailure;
-  }
-
-  function cancelRuntimeActiveInput(): Promise<void> {
-    if (!readyRef.current || !portRef.current) {
-      return Promise.reject(new Error('正文仍在载入或通信不可用，请稍后重试。'));
-    }
-    return new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => {
-        activeInputCancellationRef.current = null;
-        reject(new Error('正文未确认活动输入已取消，请稍后重试。'));
-      }, 3000);
-      activeInputCancellationRef.current = { resolve, reject, timeout };
-      postToRuntime('CANCEL_ACTIVE_INPUT');
-    });
   }
 
   async function confirmClear() {
@@ -1142,10 +1534,14 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       }
       if (target.surface === 'body') {
         const saved = target.strokeIds.length
-          ? await deleteBodyStrokes(target.strokeIds)
+          ? await deleteBodyStrokes(target.strokeIds, undefined, target.routeId)
           : true;
         if (!saved) throw new Error('清空正文批注失败，请重试。');
-        postToRuntime('CLEAR', { persisted: true, strokeIds: target.strokeIds });
+        postToRuntime('CLEAR', {
+          persisted: true,
+          strokeIds: target.strokeIds,
+          ...(target.routeId ? { routeId: target.routeId } : {}),
+        });
       } else {
         noteCanvasRef.current?.clear();
         const noteFlushed = await flushBeforeClear();
@@ -1161,6 +1557,20 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   }
 
   function navigateTo(id: string) {
+    if (routingRef.current) {
+      if (document.trust !== 'interactive') {
+        setRuntimeError('安全阅读模式不执行教材脚本，动态导航不可用。');
+        return;
+      }
+      const item = routingRef.current.items.find((candidate) => candidate.id === id);
+      if (!item?.routeId) {
+        setRuntimeError('目录项没有有效的动态路由归属。');
+        return;
+      }
+      void requestRouteNavigation(item.routeId, item.id, item.targetId);
+      if (!wideLayout) setTocOpen(false);
+      return;
+    }
     postToRuntime('NAVIGATE', { id });
     setActiveAnchor(id);
     if (!wideLayout) setTocOpen(false);
@@ -1176,14 +1586,16 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   }
 
   async function handleBack() {
-    const flushed = await flushProgress(true);
+    const routedWaiting = Boolean(routingRef.current && !routeReadyRef.current);
+    const flushed = await flushProgress(!routedWaiting);
     if (!flushed) return;
     onBack();
   }
 
   async function handleSwitchDocument(documentId: string) {
     if (documentId === document.id) return;
-    const flushed = await flushProgress(true);
+    const routedWaiting = Boolean(routingRef.current && !routeReadyRef.current);
+    const flushed = await flushProgress(!routedWaiting);
     if (!flushed) return;
     const next = documents.find((candidate) => candidate.id === documentId);
     if (next) onSwitchDocument(next);
@@ -1224,6 +1636,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
       className={`reader-page ${settings.layout}`}
       style={readerStyle}
       data-testid="reader-page"
+      data-route-id={activeRouteId || undefined}
       onPointerDownCapture={markFirstReaderInput}
       onKeyDownCapture={markFirstReaderInput}
     >
@@ -1344,13 +1757,18 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
 
       {pwaNotice}
 
-      {(error || runtimeError || document.externalResources.length > 0 || document.trust === 'static' || document.annotationMode === 'region' || document.compatibilityNotes.length > 0 || unmatchedCount > 0 || (ready && orphanNotePageCount > 0) || missingNotePageStrokeCount > 0) && (
+      {(error || runtimeError || document.externalResources.length > 0 || document.trust === 'static' || document.annotationMode === 'region' || document.compatibilityNotes.length > 0 || unmatchedCount > 0 || (ready && orphanNotePageCount > 0) || missingNotePageStrokeCount > 0 || (routing && document.trust !== 'interactive')) && (
         <div className="reader-notices">
           {error && <div className="notice error" role="alert">{error}</div>}
           {runtimeError && <div className="notice error" role="alert">{runtimeError}</div>}
           {document.trust === 'static' && (
             <div className="notice warning">
               安全阅读已禁用原文脚本。交互演示、Canvas 动画和公式脚本不会运行；需要时请返回资料库并重新以交互模式导入。
+            </div>
+          )}
+          {routing && document.trust !== 'interactive' && (
+            <div className="notice warning">
+              安全阅读模式不执行教材脚本，动态导航及正文书写不可用；目录与独立笔记仍可查看。
             </div>
           )}
           {document.externalResources.length > 0 && (
@@ -1428,6 +1846,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
                       className={`toc-item ${activeAnchor === item.id ? 'active' : ''}`}
                       onClick={() => navigateTo(item.id)}
                       title={item.text}
+                      disabled={Boolean(routing && document.trust !== 'interactive')}
                     >
                       {item.text}
                     </button>

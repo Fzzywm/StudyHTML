@@ -87,6 +87,17 @@ Last updated: 2026-12-13
 - An earlier parallel Gradle/Vitest run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No application change was made for that timing fluctuation.
 - The revised signed APK build and certificate comparison are complete. Emulator covering-update and retained manual observations belong to the previous `595ac8e` candidate and were not repeated for `9fadf2a`; the user subsequently reported normal MatePad physical verification of `0.6.1-alpha` on 2026-12-13.
 
+## Routed HTML 0.7.0 Automated Verification
+
+- Added `RoutedHTMLAdapter` with a static, declarative `#studyhtml-route-manifest`; invalid routed declarations fail explicitly instead of falling back to ordinary reading.
+- Added controlled bidirectional navigation with `requestId`, `epoch`, `source`, cancellation, save barriers, root/target validation, and 10-second timeout handling.
+- Added optional `Stroke.routeId` and `ReadingProgress.routeId`; routed body strokes require stable anchor-relative coordinates, and storage deletion rejects cross-route batches.
+- Kept Dexie v4 and all nine tables unchanged. Backup export is now v2 while v1 remains readable; v1 routed data and old-version v2 imports are rejected rather than silently losing scope.
+- Added a synthetic three-chapter routed fixture covering lazy rendering, native and textbook navigation, same-route rerendering, local interaction, safe mode, stroke isolation, note-page association, and restart restoration.
+- Final automated checks so far: TypeScript passed; Vitest 325/325 in 29 files; review-script tests 10/10; Playwright 149 passed with 1 intentional skip across desktop and tablet; production build passed with the existing 632 kB chunk warning; `git diff --check` passed.
+- E2E stabilization corrected three test assumptions: dynamic writing now resolves the real pointer target through the transparent input layer, the PWA scroll test waits for actual scrolling, and the reflow test subtracts the content-root viewport offset. The private textbook existed only in the ignored local E2E copy and was not added to Git or review material.
+- Kotlin native tests, final signed APK verification, emulator smoke, and review-package extraction verification are completed separately before delivery. Independent ChatGPT review and MatePad acceptance remain pending.
+
 ## Archive And Freeze
 
 Milestones C and D are closed for this development cycle with conditional independent review and conditional personal-device acceptance. The 2026-12-10 documentation archive did not modify the accepted APK, signing certificate, ignored sidecar, or review package. The separately authorized `0.6.1-alpha` maintenance task does not rewrite that history or overwrite the accepted artifacts.
@@ -97,6 +108,8 @@ Milestones C and D are closed for this development cycle with conditional indepe
 - The user reported normal MatePad physical verification of `0.6.1-alpha`; long-term use and unreported itemized checks have not been independently verified.
 - `0.6.1-alpha` MatePad physical verification is accepted based on the user's 2026-12-13 feedback; no unreported itemized fault-injection result is claimed.
 - The accepted occasional loading/body-handwriting lag and the other recorded maintenance risks remain unresolved by design.
+- `0.7.0-alpha` has not yet received ChatGPT independent review or user MatePad acceptance; the private medical textbook has not been rewritten or declared compatible by this MVP.
+- Real-textbook protocol adaptation, physical covering installation, long-term use, and comparable performance measurements remain user/AI-agent follow-up work, not automated-test claims.
 - Full-text search, cloud sync, PDF export, multi-resource ZIP import/export, and HarmonyOS NEXT app.
 
 ## Current Build And Test State
@@ -106,6 +119,7 @@ Milestones C and D are closed for this development cycle with conditional indepe
 - The C ZIP was generated with `--base b81b0bb --cumulative-base e311144 --name milestone-c` and verified after extraction. It includes `dist/`; the APK stays separate from the ZIP.
 - The exact delivered APK SHA-256 and accepted source HEAD remain recorded in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar, not in tracked documentation or build-identity inputs.
 - The `0.6.1-alpha` candidate records its exact APK SHA-256, source HEAD, and build identity only in the ignored `artifacts/android/StudyHTML-0.6.1-alpha.json` sidecar.
+- The `0.7.0-alpha` source is on `codex/routed-html-0.7.0`; its final APK SHA-256, source HEAD, and build identity are recorded only in the ignored `artifacts/android/StudyHTML-0.7.0-alpha.json` sidecar after the clean signed build.
 
 ## Known Limits And Blockers
 

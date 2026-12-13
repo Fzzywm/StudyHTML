@@ -1140,11 +1140,12 @@ test('new body strokes follow anchor width and font-size changes', async ({ page
       const path = element.querySelector('path')!;
       const match = /^M([-\d.]+),([-\d.]+)/.exec(path.getAttribute('d') || '');
       const rect = document.querySelector('#paragraph')!.getBoundingClientRect();
+      const contentRect = document.querySelector('main')!.getBoundingClientRect();
       return {
         startX: match ? Number(match[1]) : Number.NaN,
         startY: match ? Number(match[2]) : Number.NaN,
-        paragraphX: rect.x,
-        paragraphY: rect.y,
+        paragraphX: rect.x - contentRect.left,
+        paragraphY: rect.y - contentRect.top,
         paragraphWidth: rect.width,
         paragraphHeight: rect.height,
       };

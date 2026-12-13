@@ -4,9 +4,11 @@
 
 第五阶段在前四阶段稳定链路上增加 Web App Manifest、Service Worker、应用外壳与哈希资源缓存、确认式更新、离线状态和平板安全区/触控布局。本阶段继续复用隔离 iframe、适配器、手写运行时和事务存储，不引入账户、云服务、在线 AI、ArkTS、PDF 或 ZIP 教材格式。
 
-当前 Web/PWA 候选为 `0.5.3-dev`，尚未正式发布；Android 维护候选为 `0.6.1-alpha`，version code 为 `2`，已验收 `0.6.0-alpha` 保持 code `1`。两者复用同一阅读器核心。Android 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过），当前仅执行用户明确授权的确认弹窗专项维护。Dexie 数据库版本仍为 `4`，本阶段没有修改数据库结构，也没有新增迁移。
+当前 Web/PWA 候选为 `0.5.3-dev`，尚未正式发布；Android 当前交付候选为 `0.7.0-alpha`，version code 为 `3`，用户已验证的 `0.6.1-alpha` 保持 code `2`，历史 `0.6.0-alpha` 保持 code `1`。两者复用同一阅读器核心。Android 已完成里程碑 C 独立审查（有条件通过）和里程碑 D MatePad 个人日常试用验收（有条件通过）；当前执行用户明确授权的动态路由 MVP。Dexie 数据库版本仍为 `4`，本阶段没有修改数据库结构，也没有新增迁移。
 
 `0.6.1-alpha` 新增可信 React `ConfirmDialog`，用于资料删除、非当前版本删除、正文批注清空和独立笔记当前页批注清空。确认前保存目标快照，确认时重新校验资料、版本、表面、笔记页和笔迹集合；清空前排空待保存写入并取消活动输入。`CANCEL_ACTIVE_INPUT` 必须通过严格会话、版本和无 payload 校验，runtime 处理后返回无 payload 的 `ACTIVE_INPUT_CANCELLED` 回执。正文清空先完成数据库删除，再发送仅包含已持久化目标 `strokeIds` 的 `CLEAR`；runtime 使用 `StrokeHistory.removeMany` 定向删除，不调用全量 `clear`，也不再次取消并发新增草稿。Android 壳通过 `OnBackPressedDispatcher` 向可信顶层页面派发可取消的 `studyhtml:back`，不配置 `WebChromeClient`，也不放开教材 JavaScript 弹窗。
+
+`0.7.0-alpha` 新增 `RoutedHTMLAdapter`，只静态解析显式 `#studyhtml-route-manifest` JSON。清单提供稳定根容器、初始路由、全局学习单元 ID、路由 ID、标题、层级和可选正文目标锚点。未声明协议的文档继续使用 Standard、Generic 或 Legacy；声明无效时明确失败，不回退到普通阅读。动态模式使用受控导航状态机，在切换前关闭输入、取消活动笔划、冲刷旧路由保存，再等待匹配 `requestId`、`epoch` 和 `source` 的 `ROUTE_READY`。正文根容器保持稳定，路由只替换其内部内容。
 
 ## Component Boundaries
 
@@ -38,12 +40,12 @@ Android WebView
 
 React 父级拥有界面和数据库访问权限。导入文档不直接访问 `documents`、`revisions`、`strokes` 等表，只接收当前文档所需的设置和笔划。
 
-Android 壳不渲染第二套原生阅读器 UI，也不把 IndexedDB 迁移到 SQLite。APK 内打包 Vite 产物，由 `WebViewAssetLoader` 通过固定本地 HTTPS origin 提供；Android 构建不注册 Web/PWA Service Worker。Web/PWA 与 APK 是不同安装和不同 IndexedDB 存储，现有 `studyhtml-backup` 版本 1 JSON 是两者之间的迁移路径。
+Android 壳不渲染第二套原生阅读器 UI，也不把 IndexedDB 迁移到 SQLite。APK 内打包 Vite 产物，由 `WebViewAssetLoader` 通过固定本地 HTTPS origin 提供；Android 构建不注册 Web/PWA Service Worker。Web/PWA 与 APK 是不同安装和不同 IndexedDB 存储，`studyhtml-backup` JSON 是两者之间的迁移路径。0.7.0-alpha 导出版本 2 以保留路由归属，同时继续读取版本 1；旧版不支持版本 2，不会被静默截断。
 
 ## Import Pipeline
 
 1. 用户选择本地文件。
-2. `analyzeDocument` 通过 `StandardAdapter`、`GenericHTMLAdapter` 或 `LegacyNotebookAdapter` 解析标题、目录、稳定锚点、批注模式、演示、Canvas/SVG、脚本、外部资源和旧版内嵌状态。
+2. `analyzeDocument` 通过 `RoutedHTMLAdapter`、`StandardAdapter`、`GenericHTMLAdapter` 或 `LegacyNotebookAdapter` 解析标题、目录、稳定锚点、批注模式、演示、Canvas/SVG、脚本、外部资源和旧版内嵌状态。routed 适配器只读取静态清单，不执行教材脚本。
 3. 用户明确选择安全模式或交互模式。
 4. `importDocument` 计算 SHA-256，创建 `documentId` 与 `revisionId`，把原始 HTML 原样写入 `revisions`。
 5. 旧版内嵌状态迁移为当前文档作用域下的笔划、学习状态、进度和设置。
@@ -64,6 +66,8 @@ Android 壳不渲染第二套原生阅读器 UI，也不把 IndexedDB 迁移到 
 父级在生成 iframe 文档副本前应用同一计划，为目录和正文锚点补齐稳定 ID，并把计划注入运行时。运行时不会重新猜测文档结构。
 
 `StandardAdapter` 使用 `[data-study-root]` 和可选的 `data-study-chapter` / `data-study-block` 标记；目录优先读取章节内标题，避免把整段正文放入目录。`GenericHTMLAdapter` 按 `main`、`article`、`.page`、`body` 的显式优先级选择根，识别 `h1` 至 `h6`，对缺少语义根且结构复杂的页面使用 `body-region-fixed-v1`。`LegacyNotebookAdapter` 按 `main .page`、`main`、`article`、`body` 的显式优先级选择根，保留 `.kp[id]` 和 `.kpt` 简洁目录，并继续支持旧版 `aN` 锚点。适配器在生成目录和锚点前会规范化重复源 ID，避免目录、锚点和笔记页身份冲突。
+
+`RoutedHTMLAdapter` 的优先级高于其他适配器，但仅在清单节点存在时触发。`rootSelector` trim 后限制为 1 到 200 字符，且导入时必须唯一匹配稳定根容器。`prepare()` 不要求动态章节正文已经存在。runtime 在交互模式提供 `StudyHTMLRouter.register()`、`requestRouteNavigation()` 和 `reportRouteReady()`；教材自身目录与原生目录都进入同一父页面导航屏障。无 `targetId` 的路由可阅读和记录进度，但关闭正文书写；按钮、链接、表单控件和可编辑区域不能作为批注锚点。
 
 ## Platform Adapter
 
@@ -104,7 +108,7 @@ Android 使用 `WebMessageListenerCompat`，不使用 `addJavascriptInterface`�
 
 子框架、不透明来源、非预期导航、重定向、畸形消息、未知操作和超限消息均被拒绝。AndroidX WebKit 安全消息不可用时 Activity 显示致命兼容性错误，不降级到不安全桥接。Manifest 不申请 INTERNET 权限，禁用明文流量、WebView file/content 访问和非本地网络请求。导入 HTML 不能通过可信主页面转发间接取得原生权限。
 
-已验收应用身份为 `com.studyhtml.app`、`0.6.0-alpha`、version code `1`；`0.6.1-alpha` 维护候选使用 version code `2`，保持同一 applicationId、本地 origin 和签名证书。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`。签名私钥和密码只保存在被忽略的本地文件中，不进入 Git、APK 或审查 ZIP。
+已验收应用身份为 `com.studyhtml.app`、`0.6.0-alpha`、version code `1`；用户已验证的 `0.6.1-alpha` 为 code `2`，当前 `0.7.0-alpha` 候选为 code `3`，保持同一 applicationId、本地 origin 和签名证书。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`。签名私钥和密码只保存在被忽略的本地文件中，不进入 Git、APK 或审查 ZIP。
 
 ## Document Copy And CSP
 
@@ -137,14 +141,16 @@ Dexie 数据库名为 `studyhtml`，当前版本 4，包含：
 | `documents` | 资料身份、当前 revision、课程、适配器、批注模式、信任级别和统计 |
 | `revisions` | 原始 HTML、内容哈希、创建时间、版本文件名/大小和运行时元数据 |
 | `anchors` | 文档目录和锚点记录 |
-| `strokes` | 文档与 revision 作用域的矢量笔划 |
+| `strokes` | 文档与 revision 作用域的矢量笔划；routed 正文笔划额外携带 `routeId` |
 | `notePages` | 固定逻辑尺寸的独立笔记页，可绑定目录锚点 |
 | `textNotes` | 文本笔记 |
 | `studyStates` | 掌握度、收藏、复习计划和资料级覆盖状态 |
-| `readingProgress` | 每个文档与 revision 的阅读位置 |
+| `readingProgress` | 每个文档与 revision 的阅读位置；routed 文档额外记录当前 `routeId` |
 | `settings` | 阅读器设置、手动笔记页选择和旧版 JSON 导入标记 |
 
 单条笔划仍按条写入；撤销、重做、橡皮擦和清空产生的多条变化使用原子批量事务。保存、删除和进度写入会在事务内重新校验文档、当前 revision、surface 与 notePageId 所有权，拒绝跨文档、跨版本、跨表面和跨笔记页写入。revision 归属校验通过现有 `documentId` 索引读取主键，不再把包含完整 HTML 的 revision 记录载入内存。父级只有在写入 promise 完成后才把状态切回“已保存”；失败时显示“保存失败”，回滚对应笔划并阻止携带未解决失败状态的导航。
+
+`routeId` 是记录字段而非新索引。routed 正文笔划必须使用 `body-anchor-relative-v2` 和稳定首点锚点；非 routed 文档及独立笔记不得携带路由归属。删除接口接收可选的 `expectedRouteId`，动态模式下任一目标不属于该路由时整批拒绝，避免错误 ID 导致跨路由误删。旧的无路由正文笔划原样保留，不猜测、不迁移归属。Dexie 仍为版本 4，九张表和索引均未改变。
 
 ### Dexie v4 Migration
 
@@ -183,7 +189,7 @@ Dexie 数据库名为 `studyhtml`，当前版本 4，包含：
 
 ## Backup And Restore
 
-备份格式为 `studyhtml-backup` 版本 1，包含 `appVersion`、`databaseVersion`、`exportedAt` 和九表 `data`。导出与恢复均限制为 100 MB。
+备份格式为 `studyhtml-backup`。0.7.0-alpha 导出版本 2，同时读取版本 1；两者都包含 `appVersion`、`databaseVersion`、`exportedAt` 和九表 `data`。导出与恢复均限制为 100 MB。
 
 导出使用单个只读 Dexie 事务读取九表，避免并发写入导致跨表快照不一致。恢复流程：
 
@@ -194,6 +200,8 @@ Dexie 数据库名为 `studyhtml`，当前版本 4，包含：
 5. 用户选择“保留本地数据”或“使用备份数据”。
 6. 写入缺失记录；冲突记录按策略跳过或覆盖。
 7. 未匹配的本地记录保留，任何一步失败都会回滚整个事务。
+
+版本 2 严格保留并校验 `Stroke.routeId`、`ReadingProgress.routeId` 和 routed 适配器元数据。版本 1 如果携带 routed 元数据或路由字段会被明确拒绝，避免把新数据静默降级成无归属数据。0.6.1-alpha 及更早版本只识别版本 1，因此会拒绝版本 2，而不是丢失路由信息。恢复时会按每个 revision 自身元数据判断路由归属，即使该 revision 已不是文档当前版本也不会误判。
 
 阅读进度按 `[documentId, revisionId]` 识别语义冲突。如果备份进度 ID 与无关本地进度冲突，会重映射 ID 并计入冲突提示，不会覆盖本地行。学习状态按知识点语义键合并；本地重复状态会在恢复事务中合并，备份自身包含语义重复状态时会被拒绝。
 
@@ -224,6 +232,7 @@ Dexie 数据库名为 `studyhtml`，当前版本 4，包含：
 ## Coordinate Models
 
 - 新正文自由笔迹：`body-anchor-relative-v2`。每个点记录锚点内的归一化横向位置 `anchorX` 与纵向偏移 `anchorOffsetY`，渲染时按当前锚点布局映射；锚点宽度、字体或自适应排版变化后仍保持相对位置。
+- routed 正文笔迹：同样使用 `body-anchor-relative-v2`，但额外要求首点锚点位于当前路由声明的 `targetId` 内，并在创建时固定 `routeId`。隐藏、缺失或跨区域锚点失败关闭，不回退到正文固定坐标。
 - 旧正文自由笔迹：`body-fixed-width-v1`。继续使用固定逻辑宽度和锚点纵向偏移渲染，不重写已有数据。
 - 复杂页面回退：`body-region-fixed-v1`。笔迹固定在正文区域坐标中，页面显示重排后可能偏移。
 - 独立笔记：`note-fixed-canvas-v1`。固定逻辑画布为 `980 × 1400`。
@@ -238,6 +247,9 @@ iframe 运行时负责：
 
 - 握手和消息校验。
 - 目录、演示和 MathJax 就绪状态报告。
+- 显式 routed 协议注册、受控导航、`requestId`/`epoch`/`source` 校验、10 秒超时、稳定根容器和目标锚点验证。
+- 路由切换前取消活动输入、重置正文撤销历史，就绪后重接覆盖层与布局观察器，再加载当前路由笔迹。
+- routed 笔迹加载、绘制、橡皮擦、撤销、重做和清空仅作用于当前路由；迟到进度按路由和纪元丢弃。
 - 正文 SVG 覆盖层与旧版锚点层渲染。正文覆盖层绝对定位在正文容器内，由浏览器随文档原生滚动，不在每次滚动时重绘。
 - 活动笔划实时渲染，避免抬手前看不到书写轨迹。
 - 活动采样只更新草稿 SVG 组，已提交笔划节点在普通绘制过程中复用；布局变化或橡皮擦 pass 才重建必要的映射缓存。
@@ -281,6 +293,7 @@ React `NoteCanvas` 对独立笔记使用固定逻辑画布，通过 `notePageId`
 - 恢复事务失败整体回滚，UI 保持错误状态。
 - 当前 revision 不可删除；跨文档或跨版本删除被拒绝。
 - 打开、切换文档或切换版本失败会在当前界面提示，不会只写入不可见的状态。
+- 动态清单无效、路由器未注册、导航失败、超时或无法确认实际路由时保持正文书写关闭并显示错误，不回退到普通连续文档阅读。
 
 ## PWA And Offline Shell
 
@@ -323,4 +336,4 @@ PWA 仍有两项 Web 正式发布前待办：network-first 导航可能在新资
 
 里程碑 C 已实现并验证 Android alpha：自动化检查、签名 APK 校验、干净模拟器离线安装、合成备份恢复、SAF 导出、手写笔迹持久化和同签名覆盖更新均已完成；生命周期与 SAF hardening 提交 `10c32f5` 通过 Vitest 237/237 和 Kotlin 原生测试 23/23。整分支复审修复又覆盖统一原生传输生命周期、选择器异常清理、增量 SHA-256、有界 UTF-8 导出和 Android 备份去重，验证达到 Vitest 245/245、Kotlin 25/25。最终签名模拟器 QA 在 `991bf0c` 恢复 17 项且 0 冲突，导出 2 条笔迹且 ID 稳定，Home 后 434 ms 进入 `STOPPED`，强制停止冷启动后笔迹仍可见。ChatGPT 独立源码/APK 审查已返回有条件通过。2026-12-10 的里程碑 D MatePad 验收完成 17 项中的 16 项，用户接受初始加载及正文书写偶发轻微卡顿，整体有条件通过个人日常试用；这不等于公开稳定版发布验收。
 
-已验收 APK 源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`。后续文档归档提交与构建提交明确区分，不修改历史 APK、签名、sidecar 或审查包。当前仅执行用户明确授权的 `0.6.1-alpha` 确认弹窗专项维护，交付后停止并等待独立审查与 MatePad 覆盖安装验收。未验证事项包括 MatePad 实际覆盖安装与长期使用、picker/parse 专项与极限大文件、生命周期失败确认及五秒兜底风险，以及 Web/PWA 缓存隔离与更新时序。PDF、多资源 ZIP 教材导入、便携式 HTML/ZIP 导出、云同步和 HarmonyOS NEXT 原生实现仍不在当前授权范围。PWA 的 HTTPS 部署契约见 `docs/deployment.md`，Android 构建与验收见 `docs/android-build.md`、`docs/android-acceptance.md`。
+已验收 APK 源码提交为 `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`，构建标识为 `d2b6a99-43da4d445027`；用户已验证的 `0.6.1-alpha` 源码为 `9fadf2a20398137c423a538864e8f8d36811b55b`。后续文档归档提交与构建提交明确区分，不修改历史 APK、签名、sidecar 或审查包。当前执行用户明确授权的 `0.7.0-alpha` 动态路由 MVP，实现和自动化回归完成后停止，等待 ChatGPT 独立审查与用户 MatePad 验收。未验证事项包括真实医学教材侧协议改造、MatePad 覆盖安装与长期使用、picker/parse 专项与极限大文件、生命周期失败确认及五秒兜底风险，以及 Web/PWA 缓存隔离与更新时序。PDF、多资源 ZIP 教材导入、便携式 HTML/ZIP 导出、云同步和 HarmonyOS NEXT 原生实现仍不在当前授权范围。PWA 的 HTTPS 部署契约见 `docs/deployment.md`，Android 构建与验收见 `docs/android-build.md`、`docs/android-acceptance.md`。

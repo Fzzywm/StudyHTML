@@ -1,5 +1,31 @@
 # StudyHTML Test Report
 
+## Routed HTML 0.7.0 MVP (2026-12-13)
+
+- Scope: declarative routed-HTML adapter, controlled bidirectional navigation, route-scoped body annotations and progress, backup v2 with v1 reading, synthetic three-chapter coverage, and Android `0.7.0-alpha` code `3` metadata. Dexie remains v4 with nine tables; package, origin, sandbox, CSP, native bridge, permissions, and signing certificate are unchanged.
+- Coverage includes valid/invalid manifests, initialization order, native/textbook navigation, rapid switches, late receipts, navigation failure and timeout, same-route rerendering, route stroke isolation, asynchronous save ownership, route-scoped erase/clear/undo/redo, restart restoration, note-page association, v1/v2 backup compatibility, non-current routed revisions, safe mode, and static-document regression.
+
+| Suite | Result |
+| --- | --- |
+| TypeScript | `npm.cmd run typecheck` passed |
+| Vitest | 325/325 passed in 29 files |
+| Review-script tests | 10/10 passed |
+| Playwright | 149 passed, 1 intentional skip, 0 failed across desktop Chromium and tablet portrait |
+| Kotlin native tests | 29/29 passed in 8 files |
+| Android debug build | `testDebugUnitTest assembleDebug` passed |
+| Production build | Passed; existing 632.48 kB chunk warning retained |
+| Diff check | `git diff --check` passed |
+
+- The full Playwright run took about 3.1 minutes. The routed fixture passed on both desktop and tablet, including bidirectional navigation, rapid switching, same-route rerendering, stroke isolation, local interaction, safe mode, note-page selection, and last-route/scroll restoration.
+- The private medical sample was used only for the two existing medical E2E cases through the ignored `local-test-data/medical-textbook.html` path. It was not added to Git, fixtures, diagnostics, or review material. The routed feature itself is validated with the fully synthetic `tests/fixtures/routed.html`.
+- Integration rework: the first full E2E run had four failures. Dynamic writing initially inspected the transparent input layer instead of the underlying textbook target; the runtime now resolves the real target with `elementsFromPoint`. The PWA scroll test used a fixed 500 px threshold and now waits for actual scrolling. The anchor-reflow test mixed viewport and content coordinates and now subtracts the content-root offset. Focused reruns and the final full suite passed.
+- Final source review found that the parent sent `routeId` on routed `CLEAR`, while the runtime whitelist rejected that field. A new runtime regression failed before the fix; the runtime now accepts only the active route's clear message, and routed E2E covers clear, undo, and redo.
+- Final subagent review added regressions for four data-safety edges: legacy non-routed READY outlines retain permissive ID/level validation; collapsed routed anchors stay in history; old-route commits, deletes, and progress arriving during the navigation barrier are accepted only for the captured source route/epoch; protocol, storage, backup, and ReaderPage now share strict routed anchor validation.
+- Backup compatibility includes v1 restore, v2 round-trip, routed data on non-current revisions, malformed scope rejection, unsupported-version rejection, and a scripted execution of the `9fadf2a` v1-only parser confirming that it rejects backup v2.
+- An initial Vitest invocation inside the restricted sandbox failed to write Vite's temporary config with `EPERM`; the same command passed after approved unsandboxed execution. The first Gradle attempt used Java 8, and the second lacked `ANDROID_HOME`; the final run used the installed JDK 17 and Android SDK and passed.
+- Final signed APK build/verification, limited ADB smoke, and review-package extraction verification are recorded in the documentation closeout after the clean source commit. Independent ChatGPT review and MatePad acceptance remain pending and are not inferred from automated results.
+- Execution record: main agent plus three completed native subagents for protocol/sample, runtime/UI, and data/backup work. Work started from baseline `c42dfeb` at `2026-12-13T19:27:13+08:00`; automated integration and documentation were still in progress at about `21:15`. Exact final elapsed time is recorded in the closeout report.
+
 ## Maintenance 0.6.1 Runtime Review Fix (2026-12-12)
 
 - Scope: close the single Important finding from ChatGPT's incremental review by accepting `CANCEL_ACTIVE_INPUT` in the actual runtime whitelist and making persisted body clearing target-only. No database schema, Android permission, iframe sandbox, CSP, native bridge, or unrelated maintenance code changed.

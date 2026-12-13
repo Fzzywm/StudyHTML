@@ -11,9 +11,12 @@ import type {
   TextNote,
 } from './types';
 import { studyStateSemanticKey } from './review';
+import { hasValidRoutedBodyAnchor } from './routed-validation';
 
 export const BACKUP_FORMAT = 'studyhtml-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+export const BACKUP_VERSIONS = [1, BACKUP_VERSION] as const;
+export type BackupVersion = typeof BACKUP_VERSIONS[number];
 export const BACKUP_MAX_BYTES = 100 * 1024 * 1024;
 
 export interface BackupData {
@@ -30,7 +33,7 @@ export interface BackupData {
 
 export interface StudyHtmlBackup {
   format: typeof BACKUP_FORMAT;
-  version: typeof BACKUP_VERSION;
+  version: BackupVersion;
   appVersion: string;
   databaseVersion: number;
   exportedAt: string;
@@ -69,6 +72,14 @@ function string(value: unknown, label: string): string {
 function optionalString(value: unknown, label: string): string | undefined {
   if (value === undefined) return undefined;
   return string(value, label);
+}
+
+const ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function optionalRouteId(value: unknown, label: string): string | undefined {
+  const result = optionalString(value, label);
+  if (result !== undefined && !ROUTE_ID_PATTERN.test(result)) fail(`${label}格式无效。`);
+  return result;
 }
 
 function boolean(value: unknown, label: string): boolean {
@@ -126,7 +137,7 @@ function validateDocument(value: unknown): StudyDocument {
   const adapter = string(item.adapter, '适配器');
   const annotationMode = string(item.annotationMode, '批注模式');
   const trust = string(item.trust, '信任模式');
-  if (!['standard', 'generic', 'legacy'].includes(adapter)) fail('适配器无效。');
+  if (!['standard', 'generic', 'legacy', 'routed'].includes(adapter)) fail('适配器无效。');
   if (!['anchored', 'region'].includes(annotationMode)) fail('批注模式无效。');
   if (!['static', 'interactive'].includes(trust)) fail('信任模式无效。');
   return {
@@ -177,7 +188,7 @@ function validateRevisionMetadata(value: unknown): RevisionRuntimeMetadata {
   const adapter = string(item.adapter, '版本适配器');
   const annotationMode = string(item.annotationMode, '版本批注模式');
   const trust = string(item.trust, '版本信任模式');
-  if (!['standard', 'generic', 'legacy'].includes(adapter)) fail('版本适配器无效。');
+  if (!['standard', 'generic', 'legacy', 'routed'].includes(adapter)) fail('版本适配器无效。');
   if (!['anchored', 'region'].includes(annotationMode)) fail('版本批注模式无效。');
   if (!['static', 'interactive'].includes(trust)) fail('版本信任模式无效。');
   const stats = record(item.stats, '版本统计');
@@ -226,8 +237,10 @@ function validateStroke(value: unknown): Stroke {
   const surface = string(item.surface, '笔划表面');
   const coordinateSpace = string(item.coordinateSpace, '坐标空间');
   const tool = string(item.tool, '笔工具');
+  const routeId = optionalRouteId(item.routeId, '笔划路由 ID');
   if (!['body', 'note'].includes(surface)) fail('笔划表面无效。');
   if (!['pen', 'highlighter'].includes(tool)) fail('笔工具无效。');
+  if (surface === 'note' && routeId !== undefined) fail('笔记笔划不能单独绑定路由。');
   const bodySpaces = ['body-fixed-width-v1', 'body-anchor-relative-v2', 'body-region-fixed-v1', 'legacy-anchor-normalized-v1'];
   if (surface === 'body' && !bodySpaces.includes(coordinateSpace)) fail('正文笔划坐标空间无效。');
   if (surface === 'note' && coordinateSpace !== 'note-fixed-canvas-v1') fail('笔记笔划坐标空间无效。');
@@ -262,6 +275,7 @@ function validateStroke(value: unknown): Stroke {
     id: string(item.id, '笔划 ID'),
     documentId: string(item.documentId, '笔划文档 ID'),
     revisionId: string(item.revisionId, '笔划版本 ID'),
+    routeId,
     surface: surface as Stroke['surface'],
     tool: tool as Stroke['tool'],
     color,
@@ -336,6 +350,7 @@ function validateProgress(value: unknown): ReadingProgress {
     id: string(item.id, '进度 ID'),
     documentId: string(item.documentId, '进度文档 ID'),
     revisionId: string(item.revisionId, '进度版本 ID'),
+    routeId: optionalRouteId(item.routeId, '阅读进度路由 ID'),
     anchorId: item.anchorId === null ? null : string(item.anchorId, '进度锚点'),
     scrollY: finite(item.scrollY, '滚动位置'),
     ratio,
@@ -350,7 +365,7 @@ function validateSetting(value: unknown): SettingRecord {
   return { key: string(item.key, '设置键'), value: item.value };
 }
 
-export function validateBackupData(value: unknown): BackupData {
+export function validateBackupData(value: unknown, version: BackupVersion = BACKUP_VERSION): BackupData {
   const item = record(value, 'data');
   const data: BackupData = {
     documents: array(item.documents, 'documents').map(validateDocument),
@@ -373,6 +388,21 @@ export function validateBackupData(value: unknown): BackupData {
   unique(data.readingProgress, 'readingProgress');
   unique(data.settings.map((setting) => ({ id: setting.key })), 'settings');
 
+  if (version === 1) {
+    if (
+      data.documents.some((document) => document.adapter === 'routed') ||
+      data.revisions.some((revision) => revision.metadata?.adapter === 'routed')
+    ) {
+      fail('备份版本 1 不支持动态路由元数据。');
+    }
+    if (
+      data.strokes.some((stroke) => stroke.routeId !== undefined) ||
+      data.readingProgress.some((progress) => progress.routeId !== undefined)
+    ) {
+      fail('备份版本 1 不支持路由作用域。');
+    }
+  }
+
   const studyStateKeys = new Set<string>();
   for (const state of data.studyStates) {
     const key = studyStateSemanticKey(state);
@@ -390,12 +420,29 @@ export function validateBackupData(value: unknown): BackupData {
   for (const revision of data.revisions) {
     if (!documents.has(revision.documentId)) fail('版本引用了不存在的文档。');
   }
+  const revisionAdapters = new Map<string, StudyDocument['adapter'] | undefined>();
+  for (const revision of data.revisions) {
+    const document = documents.get(revision.documentId);
+    revisionAdapters.set(
+      revision.id,
+      revision.metadata?.adapter ?? (document && document.currentRevisionId === revision.id ? document.adapter : undefined),
+    );
+  }
   for (const entry of [...data.anchors, ...data.strokes, ...data.notePages, ...data.textNotes, ...data.studyStates, ...data.readingProgress]) {
     if (!documents.has(entry.documentId)) fail('数据引用了不存在的文档。');
     const revision = revisions.get(entry.revisionId);
     if (!revision || revision.documentId !== entry.documentId) fail('数据引用了不存在或跨文档的版本。');
   }
   for (const stroke of data.strokes) {
+    const adapter = revisionAdapters.get(stroke.revisionId);
+    if (stroke.routeId !== undefined) {
+      if (adapter !== 'routed' || stroke.surface !== 'body') {
+        fail('非动态路由正文笔划或笔记笔划不能绑定路由。');
+      }
+      if (!hasValidRoutedBodyAnchor(stroke)) {
+        fail('动态路由正文笔划必须使用锚点相对坐标和稳定一致的锚点。');
+      }
+    }
     if (stroke.surface !== 'note' || !stroke.notePageId) continue;
     const page = notePages.get(stroke.notePageId);
     if (page && (page.documentId !== stroke.documentId || page.revisionId !== stroke.revisionId)) {
@@ -404,6 +451,9 @@ export function validateBackupData(value: unknown): BackupData {
   }
   const progressKeys = new Set<string>();
   for (const progress of data.readingProgress) {
+    const adapter = revisionAdapters.get(progress.revisionId);
+    if (adapter === 'routed' && !progress.routeId) fail('动态路由阅读进度缺少路由 ID。');
+    if (adapter !== 'routed' && progress.routeId !== undefined) fail('非动态路由阅读进度不能绑定路由。');
     const key = `${progress.documentId}:${progress.revisionId}`;
     if (progressKeys.has(key)) fail('同一文档和版本存在多条阅读进度。');
     progressKeys.add(key);
@@ -423,17 +473,18 @@ export function parseBackup(
   }
   const item = record(parsed, '备份文件');
   if (item.format !== BACKUP_FORMAT) fail('不是 StudyHTML 备份文件。');
-  if (item.version !== BACKUP_VERSION) fail('备份版本不受支持。');
+  const version = item.version;
+  if (version !== 1 && version !== BACKUP_VERSION) fail('备份版本不受支持。');
   const appVersion = string(item.appVersion, '应用版本');
   const databaseVersion = integer(item.databaseVersion, '数据库版本', 1);
   if (databaseVersion > maxDatabaseVersion) {
     fail(`数据库版本 ${databaseVersion} 高于当前支持的版本 ${maxDatabaseVersion}。`);
   }
   const exportedAt = date(item.exportedAt, '导出时间');
-  const data = validateBackupData(item.data);
+  const data = validateBackupData(item.data, version);
   return {
     format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
+    version,
     appVersion,
     databaseVersion,
     exportedAt,

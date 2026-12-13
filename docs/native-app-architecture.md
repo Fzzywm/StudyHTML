@@ -60,7 +60,7 @@ The native request envelope is `{ v: 1, id, op, payload }`. Responses use the sa
 
 Import replies are pulled one chunk at a time by the trusted page, so the bridge does not enqueue an entire 50 MB or 100 MB file as WebView messages. Native and TypeScript both enforce chunk, total-size, token, response-shape, and SHA-256 checks. Export writes are acknowledged per chunk and a failed or incomplete transfer is aborted and cleaned up.
 
-The existing `studyhtml-backup` version 1 format remains the PWA-to-APK migration path. No database file is copied between Web and APP.
+The `studyhtml-backup` JSON format remains the PWA-to-APK migration path. 0.7.0-alpha exports version 2 to preserve routed metadata and continues to read version 1; older builds reject version 2 explicitly. No database file is copied between Web and APP.
 
 ## Lifecycle And Saving
 

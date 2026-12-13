@@ -23,6 +23,7 @@ export interface Stroke {
   id: string;
   documentId: string;
   revisionId: string;
+  routeId?: string;
   surface: AnnotationSurface;
   tool: PenTool;
   color: string;
@@ -43,6 +44,8 @@ export interface OutlineItem {
   id: string;
   text: string;
   level: number;
+  routeId?: string;
+  targetId?: string;
 }
 
 export interface ExternalResource {
@@ -116,7 +119,7 @@ export interface StudyDocument {
   hash: string;
   importedAt: string;
   updatedAt: string;
-  adapter: 'standard' | 'generic' | 'legacy';
+  adapter: 'standard' | 'generic' | 'legacy' | 'routed';
   annotationMode: 'anchored' | 'region';
   course: string;
   compatibilityNotes: string[];
@@ -237,6 +240,7 @@ export interface ReadingProgress {
   id: string;
   documentId: string;
   revisionId: string;
+  routeId?: string;
   anchorId: string | null;
   scrollY: number;
   ratio: number;

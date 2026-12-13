@@ -7,6 +7,7 @@ import {
 import { StudyDatabase, db } from './db';
 import {
   importDocument,
+  importDocumentRevision,
   loadStrokes,
   saveProgress,
   saveStroke,
@@ -32,6 +33,29 @@ function stroke(documentId: string, revisionId: string, id: string): Stroke {
     points: [{ x: 0.2, y: 20, pressure: 0.6 }],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+  };
+}
+
+async function markRevisionRouted(
+  imported: Awaited<ReturnType<typeof importDocument>>,
+  revisionId = imported.revision.id,
+): Promise<void> {
+  const revision = await db.revisions.get(revisionId);
+  await db.revisions.update(revisionId, {
+    metadata: { ...revision!.metadata!, adapter: 'routed' },
+  });
+  const document = await db.documents.get(imported.document.id);
+  if (document?.currentRevisionId === revisionId) {
+    await db.documents.update(imported.document.id, { adapter: 'routed' });
+  }
+}
+
+function routedStroke(documentId: string, revisionId: string, id: string, routeId = 'chapter-1'): Stroke {
+  return {
+    ...stroke(documentId, revisionId, id),
+    routeId,
+    coordinateSpace: 'body-anchor-relative-v2',
+    points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: 'section-1' }],
   };
 }
 
@@ -67,6 +91,243 @@ describe('StudyHTML backup and restore', () => {
         points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: '' }],
       }),
     ]);
+  });
+
+  it('round-trips routed strokes and progress with backup v2 and Dexie v4', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="unit-chapter-1">Routed backup</h1>',
+      fileName: 'routed-backup.html',
+      trust: 'interactive',
+    });
+    await markRevisionRouted(imported);
+    await saveStroke(routedStroke(imported.document.id, imported.revision.id, 'routed-backup-stroke'));
+    await saveProgress({
+      id: imported.document.id,
+      documentId: imported.document.id,
+      revisionId: imported.revision.id,
+      anchorId: 'unit-chapter-1',
+      routeId: 'chapter-1',
+      scrollY: 80,
+      ratio: 0.2,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const backup = await createBackup();
+    expect(backup.version).toBe(2);
+    expect(backup.databaseVersion).toBe(4);
+    expect(backup.data.documents[0].adapter).toBe('routed');
+    expect(backup.data.revisions[0].metadata?.adapter).toBe('routed');
+    expect(backup.data.strokes[0].routeId).toBe('chapter-1');
+    expect(backup.data.readingProgress[0].routeId).toBe('chapter-1');
+
+    await db.delete();
+    await db.open();
+    await restoreBackup(JSON.stringify(backup), 'keep-local');
+    expect(await loadStrokes(imported.document.id, imported.revision.id)).toEqual([
+      expect.objectContaining({ routeId: 'chapter-1' }),
+    ]);
+    expect(await db.readingProgress.where('[documentId+revisionId]')
+      .equals([imported.document.id, imported.revision.id]).first()).toMatchObject({ routeId: 'chapter-1' });
+  });
+
+  it('continues to read legacy v1 backups without routed fields', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Legacy v1</h1>',
+      fileName: 'legacy-v1.html',
+      trust: 'static',
+    });
+    await saveStroke(stroke(imported.document.id, imported.revision.id, 'legacy-v1-stroke'));
+    const backup = await createBackup();
+    backup.version = 1;
+    const text = JSON.stringify(backup);
+
+    await expect(inspectBackup(text)).resolves.toMatchObject({ recordCount: expect.any(Number) });
+    await db.delete();
+    await db.open();
+    await restoreBackup(text, 'keep-local');
+    expect(await db.strokes.get('legacy-v1-stroke')).toBeDefined();
+  });
+
+  it('rejects unsupported backup versions before writing any data', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Unsupported backup</h1>',
+      fileName: 'unsupported-backup.html',
+      trust: 'static',
+    });
+    const backup = await createBackup();
+    const text = JSON.stringify({ ...backup, version: 3 });
+
+    await expect(inspectBackup(text)).rejects.toThrow('备份版本不受支持');
+    await expect(restoreBackup(text, 'keep-local')).rejects.toThrow('备份版本不受支持');
+    expect(await db.documents.get(imported.document.id)).toBeDefined();
+  });
+
+  it('rejects routed data in legacy v1 backups instead of silently dropping scope', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Routed v1 rejection</h1>',
+      fileName: 'routed-v1-rejection.html',
+      trust: 'interactive',
+    });
+    await markRevisionRouted(imported);
+    await saveStroke(routedStroke(imported.document.id, imported.revision.id, 'routed-v1-stroke'));
+    const backup = await createBackup();
+    backup.version = 1;
+    const text = JSON.stringify(backup);
+
+    await expect(inspectBackup(text)).rejects.toThrow(/版本|路由|route/i);
+    await expect(restoreBackup(text, 'keep-local')).rejects.toThrow(/版本|路由|route/i);
+    expect(await db.strokes.get('routed-v1-stroke')).toBeDefined();
+  });
+
+  it('validates routed metadata and records on non-current revisions', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="old-route">Old routed revision</h1>',
+      fileName: 'old-routed.html',
+      trust: 'interactive',
+    });
+    await markRevisionRouted(imported);
+    await importDocumentRevision(imported.document.id, {
+      html: '<h1 id="current-static">Current static revision</h1>',
+      fileName: 'current-static.html',
+      trust: 'static',
+    });
+    await db.strokes.add(routedStroke(imported.document.id, imported.revision.id, 'old-routed-stroke'));
+    await db.readingProgress.add({
+      id: `${imported.document.id}:${imported.revision.id}`,
+      documentId: imported.document.id,
+      revisionId: imported.revision.id,
+      anchorId: 'old-route',
+      routeId: 'chapter-1',
+      scrollY: 40,
+      ratio: 0.1,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const backup = await createBackup();
+    expect(backup.data.documents[0].adapter).toBe('generic');
+    expect(backup.data.revisions.find((revision) => revision.id === imported.revision.id)?.metadata?.adapter)
+      .toBe('routed');
+    await expect(inspectBackup(JSON.stringify(backup))).resolves.toMatchObject({ recordCount: expect.any(Number) });
+
+    await db.delete();
+    await db.open();
+    await restoreBackup(JSON.stringify(backup), 'keep-local');
+    expect(await db.strokes.get('old-routed-stroke')).toMatchObject({ routeId: 'chapter-1' });
+  });
+
+  it('rejects routeId on non-routed backup records', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Static backup</h1>',
+      fileName: 'static-route-rejection.html',
+      trust: 'static',
+    });
+    await saveStroke(stroke(imported.document.id, imported.revision.id, 'static-stroke'));
+    await saveProgress({
+      id: imported.document.id,
+      documentId: imported.document.id,
+      revisionId: imported.revision.id,
+      anchorId: 'one',
+      scrollY: 10,
+      ratio: 0.1,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    });
+    const backup = await createBackup();
+    backup.data.strokes[0].routeId = 'chapter-1';
+    await expect(inspectBackup(JSON.stringify(backup))).rejects.toThrow(/路由|route/i);
+    backup.data.strokes[0].routeId = undefined;
+    backup.data.readingProgress[0].routeId = 'chapter-1';
+    await expect(inspectBackup(JSON.stringify(backup))).rejects.toThrow(/路由|route/i);
+  });
+
+  it('preserves legacy body strokes without route scope in routed backups', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Routed with legacy strokes</h1>',
+      fileName: 'routed-legacy-strokes.html',
+      trust: 'interactive',
+    });
+    await markRevisionRouted(imported);
+    const legacyStroke = stroke(imported.document.id, imported.revision.id, 'legacy-unscoped-stroke');
+    await db.strokes.add(legacyStroke);
+    await db.strokes.add(routedStroke(imported.document.id, imported.revision.id, 'routed-scoped-stroke'));
+
+    const backup = await createBackup();
+    await expect(inspectBackup(JSON.stringify(backup))).resolves.toMatchObject({ recordCount: expect.any(Number) });
+    await db.delete();
+    await db.open();
+    await restoreBackup(JSON.stringify(backup), 'keep-local');
+
+    expect(await db.strokes.get('legacy-unscoped-stroke')).toEqual(legacyStroke);
+    expect(await db.strokes.get('routed-scoped-stroke')).toMatchObject({ routeId: 'chapter-1' });
+  });
+
+  it('rejects malformed routed stroke and progress scope in backups', async () => {
+    const imported = await importDocument({
+      html: '<h1 id="one">Routed validation</h1>',
+      fileName: 'routed-validation.html',
+      trust: 'interactive',
+    });
+    await markRevisionRouted(imported);
+    const page = (await db.notePages.where('[documentId+revisionId]')
+      .equals([imported.document.id, imported.revision.id]).toArray())[0];
+    await db.strokes.clear();
+    await db.strokes.add(routedStroke(imported.document.id, imported.revision.id, 'bad-route', 'bad route'));
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/路由|route/i);
+
+    await db.strokes.clear();
+    await db.strokes.add({
+      ...routedStroke(imported.document.id, imported.revision.id, 'bad-coordinates'),
+      coordinateSpace: 'body-fixed-width-v1',
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/坐标|anchor/i);
+
+    await db.strokes.clear();
+    await db.strokes.add({
+      ...routedStroke(imported.document.id, imported.revision.id, 'empty-anchor'),
+      points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: '' }],
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/锚点|anchor/i);
+
+    await db.strokes.clear();
+    await db.strokes.add({
+      ...routedStroke(imported.document.id, imported.revision.id, 'invalid-anchor'),
+      points: [{ x: 0.2, y: 20, pressure: 0.6, anchor: 'bad anchor' }],
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/锚点|anchor/i);
+
+    await db.strokes.clear();
+    await db.strokes.add({
+      ...routedStroke(imported.document.id, imported.revision.id, 'mixed-anchors'),
+      points: [
+        { x: 0.2, y: 20, pressure: 0.6, anchor: 'section-1' },
+        { x: 0.3, y: 21, pressure: 0.6, anchor: 'section-2' },
+      ],
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/锚点|anchor/i);
+
+    await db.strokes.clear();
+    await db.strokes.add({
+      ...routedStroke(imported.document.id, imported.revision.id, 'note-with-route'),
+      surface: 'note',
+      coordinateSpace: 'note-fixed-canvas-v1',
+      notePageId: page.id,
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/路由|route/i);
+
+    await db.strokes.clear();
+    await db.readingProgress.add({
+      id: `${imported.document.id}:${imported.revision.id}`,
+      documentId: imported.document.id,
+      revisionId: imported.revision.id,
+      anchorId: 'one',
+      scrollY: 10,
+      ratio: 0.1,
+      offset: 0,
+      updatedAt: new Date().toISOString(),
+    });
+    await expect(inspectBackup(JSON.stringify(await createBackup()))).rejects.toThrow(/路由|route/i);
   });
 
   it('round-trips every persisted table and preserves unmatched local rows', async () => {

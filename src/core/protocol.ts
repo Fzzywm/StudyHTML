@@ -1,4 +1,6 @@
 import type { Stroke, StrokePoint } from './types';
+import type { RoutedPlanMetadata } from './adapters/types';
+import { hasValidRoutedBodyAnchor } from './routed-validation';
 
 export const PROTOCOL_VERSION = 1 as const;
 
@@ -24,6 +26,11 @@ export type ProtocolType =
   | 'CANCEL_ACTIVE_INPUT'
   | 'ACTIVE_INPUT_CANCELLED'
   | 'NAVIGATE'
+  | 'ROUTER_READY'
+  | 'ROUTE_CHANGE_REQUESTED'
+  | 'ROUTE_NAVIGATE'
+  | 'ROUTE_READY'
+  | 'ROUTE_ERROR'
   | 'RESTORE_PROGRESS'
   | 'REQUEST_PROGRESS'
   | 'PREPARE_UPDATE'
@@ -87,6 +94,14 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+function isRouteId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
+}
+
+function isRequestId(value: unknown): value is string {
+  return isRouteId(value);
 }
 
 function isStrokeIdArray(value: unknown): value is string[] {
@@ -177,6 +192,51 @@ function isDiagnosticPointers(value: unknown): boolean {
   );
 }
 
+function isReadyOutlineItem(value: unknown, routed: boolean): boolean {
+  if (!isRecord(value)) return false;
+  if (!routed) {
+    return typeof value.id === 'string' &&
+      typeof value.text === 'string' &&
+      isFiniteNumber(value.level) &&
+      value.routeId === undefined &&
+      value.targetId === undefined;
+  }
+  if (
+    typeof value.id !== 'string' ||
+    !isRouteId(value.id) ||
+    typeof value.text !== 'string' ||
+    !Number.isInteger(value.level) ||
+    Number(value.level) < 1 ||
+    Number(value.level) > 6
+  ) return false;
+  return isRouteId(value.routeId) && (value.targetId === undefined || isRouteId(value.targetId));
+}
+
+function isRoutingMetadata(value: unknown): value is RoutedPlanMetadata {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['version', 'initialRouteId', 'rootSelector', 'items'])) {
+    return false;
+  }
+  if (
+    value.version !== 1 ||
+    !isRouteId(value.initialRouteId) ||
+    typeof value.rootSelector !== 'string' ||
+    value.rootSelector.length === 0 ||
+    value.rootSelector.length > 200 ||
+    !Array.isArray(value.items) ||
+    value.items.length === 0 ||
+    value.items.length > 500 ||
+    !value.items.every((item) => isReadyOutlineItem(item, true))
+  ) return false;
+  const ids = new Set<string>();
+  const routeIds = new Set<string>();
+  for (const item of value.items as Array<Record<string, unknown>>) {
+    if (ids.has(String(item.id)) || routeIds.has(String(item.routeId))) return false;
+    ids.add(String(item.id));
+    routeIds.add(String(item.routeId));
+  }
+  return routeIds.has(value.initialRouteId);
+}
+
 export function isRuntimeDiagnosticsPayload(value: unknown): boolean {
   if (!isRecord(value)) return false;
   const events = [
@@ -224,6 +284,9 @@ export function isStroke(value: unknown): value is Stroke {
     typeof value.revisionId === 'string' &&
     value.revisionId.length > 0 &&
     (value.surface === 'body' || value.surface === 'note') &&
+    (value.routeId === undefined || isRouteId(value.routeId)) &&
+    (value.surface !== 'note' || value.routeId === undefined) &&
+    (value.routeId === undefined || hasValidRoutedBodyAnchor(value)) &&
     (value.tool === 'pen' || value.tool === 'highlighter') &&
     isColor(value.color) &&
     isFiniteNumber(value.size) &&
@@ -290,12 +353,14 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
       );
     case 'STROKE_DELETE':
     case 'STROKE_SAVED':
-      return isRecord(payload) && typeof payload.id === 'string';
+      return isRecord(payload) && typeof payload.id === 'string' &&
+        (payload.routeId === undefined || isRouteId(payload.routeId));
     case 'STROKES_DELETE':
       return (
         isRecord(payload) &&
         isStrokeIdArray(payload.ids) &&
         payload.ids.length > 0 &&
+        (payload.routeId === undefined || isRouteId(payload.routeId)) &&
         (payload.historyRollback === undefined || isHistoryRollback(payload.historyRollback))
       );
     case 'HISTORY_COMMITTED':
@@ -308,6 +373,50 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
       );
     case 'NAVIGATE':
       return isRecord(payload) && typeof payload.id === 'string';
+    case 'ROUTER_READY':
+      return isRecord(payload) && hasOnlyKeys(payload, ['version']) && payload.version === 1;
+    case 'ROUTE_CHANGE_REQUESTED':
+      return (
+        isRecord(payload) &&
+        hasOnlyKeys(payload, ['requestId', 'routeId', 'anchorId', 'targetId']) &&
+        isRequestId(payload.requestId) &&
+        isRouteId(payload.routeId) &&
+        isRouteId(payload.anchorId) &&
+        (payload.targetId === undefined || isRouteId(payload.targetId))
+      );
+    case 'ROUTE_NAVIGATE':
+      return (
+        isRecord(payload) &&
+        hasOnlyKeys(payload, ['requestId', 'epoch', 'routeId', 'anchorId', 'targetId', 'source']) &&
+        isRequestId(payload.requestId) &&
+        Number.isInteger(payload.epoch) &&
+        Number(payload.epoch) > 0 &&
+        isRouteId(payload.routeId) &&
+        isRouteId(payload.anchorId) &&
+        (payload.targetId === undefined || isRouteId(payload.targetId)) &&
+        (payload.source === 'parent' || payload.source === 'textbook')
+      );
+    case 'ROUTE_READY':
+      return (
+        isRecord(payload) &&
+        hasOnlyKeys(payload, ['requestId', 'epoch', 'routeId', 'anchorId']) &&
+        isRequestId(payload.requestId) &&
+        Number.isInteger(payload.epoch) &&
+        Number(payload.epoch) > 0 &&
+        isRouteId(payload.routeId) &&
+        isRouteId(payload.anchorId)
+      );
+    case 'ROUTE_ERROR':
+      return (
+        isRecord(payload) &&
+        hasOnlyKeys(payload, ['requestId', 'epoch', 'routeId', 'message']) &&
+        typeof payload.message === 'string' &&
+        payload.message.length > 0 &&
+        payload.message.length <= 500 &&
+        (payload.requestId === undefined || isRequestId(payload.requestId)) &&
+        (payload.epoch === undefined || (Number.isInteger(payload.epoch) && Number(payload.epoch) > 0)) &&
+        (payload.routeId === undefined || isRouteId(payload.routeId))
+      );
     case 'RESTORE_PROGRESS':
       return (
         isRecord(payload) &&
@@ -329,30 +438,44 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
     case 'DOCUMENT_CONFIRMED':
       return isRecord(payload) && hasOnlyKeys(payload, ['challenge']) &&
         typeof payload.challenge === 'string' && /^[a-z0-9-]{12,64}$/i.test(payload.challenge);
-    case 'READY':
+    case 'READY': {
+      const routing = isRecord(payload) && isRoutingMetadata(payload.routing) ? payload.routing : null;
       return (
         isRecord(payload) &&
         typeof payload.title === 'string' &&
         Array.isArray(payload.outline) &&
-        payload.outline.every(
-          (item) =>
-            isRecord(item) &&
-            typeof item.id === 'string' &&
-            typeof item.text === 'string' &&
-            isFiniteNumber(item.level),
-        ) &&
+        (payload.adapter === undefined || ['standard', 'generic', 'legacy', 'routed'].includes(String(payload.adapter))) &&
+        (payload.adapter !== 'routed' || payload.routing !== undefined) &&
+        (payload.routing === undefined || (payload.adapter === 'routed' && routing !== null)) &&
+        payload.outline.every((item) => isReadyOutlineItem(item, payload.adapter === 'routed')) &&
         Array.isArray(payload.demos) &&
         payload.demos.every((demo) => typeof demo === 'string') &&
         (payload.runtimeVersion === undefined || typeof payload.runtimeVersion === 'string') &&
         isFiniteNumber(payload.mathCount) &&
-        isFiniteNumber(payload.canvasCount)
+        isFiniteNumber(payload.canvasCount) &&
+        (payload.routing === undefined || (
+          routing !== null &&
+          payload.outline.length === routing.items.length &&
+          payload.outline.every((item, index) => {
+            const routedItem = routing.items[index];
+            return isRecord(item) && isRecord(routedItem) &&
+              item.id === routedItem.id &&
+              item.routeId === routedItem.routeId &&
+              item.targetId === routedItem.targetId &&
+              item.text === routedItem.text &&
+              item.level === routedItem.level;
+          })
+        ))
       );
+    }
     case 'PROGRESS':
       return (
         isRecord(payload) &&
         isFiniteNumber(payload.scrollY) &&
         isFiniteNumber(payload.ratio) &&
-        (payload.anchorId === null || typeof payload.anchorId === 'string')
+        (payload.anchorId === null || typeof payload.anchorId === 'string') &&
+        (payload.routeId === undefined || isRouteId(payload.routeId)) &&
+        (payload.epoch === undefined || (Number.isInteger(payload.epoch) && Number(payload.epoch) > 0))
       );
     case 'HISTORY_CHANGED':
       return (
@@ -372,9 +495,10 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
     case 'CLEAR':
       return (
         isRecord(payload) &&
-        hasOnlyKeys(payload, ['persisted', 'strokeIds']) &&
+        hasOnlyKeys(payload, ['persisted', 'strokeIds', 'routeId']) &&
         payload.persisted === true &&
-        isStrokeIdArray(payload.strokeIds)
+        isStrokeIdArray(payload.strokeIds) &&
+        (payload.routeId === undefined || isRouteId(payload.routeId))
       );
     default:
       return false;

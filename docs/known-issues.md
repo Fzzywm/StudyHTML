@@ -236,3 +236,33 @@ Last updated: 2026-12-13
 - Current judgment: Use a trusted React dialog with explicit target/scope, cancellation paths, busy locking, snapshot revalidation, visible errors, and retry. Do not auto-accept dialogs or enable popups for imported HTML.
 - Status: Implemented and signed in the revised `0.6.1-alpha` candidate `9fadf2a` with focused protocol/runtime/unit/browser coverage and final APK verification. The runtime review fix accepts active-input cancellation, waits for its receipt, and clears only persisted target stroke IDs. Previous `595ac8e` emulator evidence is retained separately. The user reported normal MatePad physical verification on 2026-12-13; ChatGPT incremental review remains a separate state.
 - Planned version: `0.6.1-alpha`, version code `2`.
+
+## KI-023: Routed HTML MVP Supports Only The Declared Stable-Root Protocol
+
+- Priority: P2 accepted scope limit for `0.7.0-alpha`.
+- Module: `RoutedHTMLAdapter`, reader runtime, and textbook-side adaptation.
+- Symptom: Arbitrary SPA routing cannot be inferred safely. Shadow DOM, root-container destruction/movement, complex nested scrolling, browser history synchronization, and temporary views without stable anchors are outside the first version.
+- Evidence: Protocol and adapter validation tests; synthetic three-chapter desktop/tablet E2E.
+- Current judgment: Require an explicit static manifest, one stable root, stable learning-unit/route/target IDs, and textbook registration. Fail closed when the route cannot be confirmed; do not guess annotation ownership.
+- Status: Implemented within the authorized MVP scope. Real medical-textbook adaptation and MatePad experience remain separate follow-up work.
+- Planned version: `0.7.0-alpha`, version code `3`.
+
+## KI-024: Backup V2 Is Readable By 0.7.0 But Not Safely Downgradable
+
+- Priority: P2 compatibility boundary.
+- Module: Backup validation and restore.
+- Symptom: 0.7.0-alpha exports backup v2 to preserve `routeId` and routed metadata. 0.6.1-alpha and earlier only understand v1 and will reject v2.
+- Evidence: Automated v1 restore, v2 round-trip, routed non-current revision, malformed scope, unsupported-version rejection, and a scripted execution of the `9fadf2a` v1-only parser confirming rejection of v2.
+- Current judgment: Preserve new fields and reject unsupported backups explicitly. Do not silently strip route ownership or claim bidirectional backup compatibility.
+- Status: Expected and documented behavior; no data migration is performed.
+- Planned version: `0.7.0-alpha`, version code `3`.
+
+## KI-025: Routed MVP Review And Physical Acceptance Remain Pending
+
+- Priority: P1 release/acceptance gate for `0.7.0-alpha`.
+- Module: Delivery review and MatePad validation.
+- Symptom: Automated tests and emulator smoke cannot establish independent source/APK approval or real-textbook stylus/layout/performance acceptance.
+- Evidence: Current automated results are recorded in `docs/test-report.md`; no ChatGPT independent review or user MatePad result exists yet for this candidate.
+- Current judgment: Deliver the signed candidate, protocol, synthetic sample, adaptation guide, compatibility notes, and checklist, then stop. Do not push, publish, deploy, or start another milestone.
+- Status: Open pending external review and user physical acceptance.
+- Planned version: `0.7.0-alpha`, version code `3`.

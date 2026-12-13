@@ -1,6 +1,6 @@
 # StudyHTML Android Build
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Status
 
@@ -16,14 +16,16 @@ The previous `595ac8e` candidate was built and verified with build identity `595
 
 The revised `0.6.1-alpha` APK is built and verified from source commit `9fadf2a20398137c423a538864e8f8d36811b55b`, build identity `9fadf2a-bad0eb181172`. It closes the runtime cancellation/targeted-clear review finding. Final verification passed package/version, non-debuggable status, permissions, long-term certificate, zipalign, and packaged assets. The revised APK was not put through another emulator UI flow; remaining manual interaction acceptance is assigned to MatePad.
 
+The authorized `0.7.0-alpha` routed-HTML MVP uses version code `3`. It preserves the package, origin, Dexie v4/nine tables, Android bridge, permissions, and long-term certificate. The final signed candidate is built only after the source and documentation commit is clean; exact APK metadata remains in the ignored `artifacts/android/StudyHTML-0.7.0-alpha.json` sidecar. Automated tests, emulator smoke, independent review, and MatePad acceptance remain separate states.
+
 ## Fixed Identity
 
 | Item | Value |
 | --- | --- |
 | Application ID | `com.studyhtml.app` |
-| Version name | `0.6.1-alpha` maintenance candidate |
-| Final version code | `2` |
-| Accepted previous version | `0.6.0-alpha`, version code `1` |
+| Version name | `0.7.0-alpha` routed-HTML candidate |
+| Final version code | `3` |
+| Accepted previous versions | `0.6.0-alpha` code `1`; user-accepted `0.6.1-alpha` code `2` |
 | Accepted source commit | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
 | Accepted build identity | `d2b6a99-43da4d445027` |
 | Local origin | `https://appassets.androidplatform.net/assets/www/index.html` |
@@ -35,7 +37,7 @@ The revised `0.6.1-alpha` APK is built and verified from source commit `9fadf2a2
 
 The certificate fingerprint is public build metadata. The private key and passwords are not.
 
-The exact `0.6.1-alpha` APK SHA-256 and source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.1-alpha.json` sidecar. The accepted `0.6.0-alpha` sidecar and APK remain unchanged. Do not copy private signing data or APK hashes into tracked documentation, source comments, the review manifest, or any input to the build identity.
+The exact `0.7.0-alpha` APK SHA-256 and source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.7.0-alpha.json` sidecar. The `0.6.0-alpha` and `0.6.1-alpha` sidecars and APKs remain unchanged. Do not copy private signing data or APK hashes into tracked documentation, source comments, the review manifest, or any input to the build identity.
 
 ## Toolchain
 
@@ -78,7 +80,7 @@ npm.cmd run test
 npm.cmd run build
 npm.cmd run test:e2e -- --reporter=line
 npm.cmd run test:review
-.\scripts\build-android.ps1 -VersionCode 2
+.\scripts\build-android.ps1 -VersionCode 3
 ```
 
 The build script:
@@ -88,11 +90,11 @@ The build script:
 3. Builds Android Web assets with relative URLs.
 4. Verifies that the embedded build identity matches the source HEAD and fingerprint.
 5. Runs a clean Gradle `assembleRelease` with the requested version code.
-6. Copies the signed APK to `artifacts/android/StudyHTML-0.6.1-alpha.apk`.
+6. Copies the signed APK to `artifacts/android/StudyHTML-0.7.0-alpha.apk`.
 7. Verifies package/version metadata, non-debuggable status, permissions, certificate, zipalign, required assets, and index-referenced assets.
-8. Writes `artifacts/android/StudyHTML-0.6.1-alpha.json` with the APK SHA-256, package, version code, certificate fingerprint, permissions, asset count, source HEAD, and build identity.
+8. Writes `artifacts/android/StudyHTML-0.7.0-alpha.json` with the APK SHA-256, package, version code, certificate fingerprint, permissions, asset count, source HEAD, and build identity.
 
-For a later signed candidate, increase `-VersionCode`; never reuse or decrease a delivered version code. Earlier emulator QA used version codes `1` through `5`, including an undelivered code `2`; the user's installed accepted APK is code `1`, so `0.6.1-alpha` code `2` is the first delivered use of that code.
+For a later signed candidate, increase `-VersionCode`; never reuse or decrease a delivered version code. Historical emulator QA used version codes `1` through `5`; delivered `0.6.0-alpha` remains code `1`, user-accepted `0.6.1-alpha` is code `2`, and this routed candidate is code `3`.
 
 The accepted build was run from committed source `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`. A dirty worktree is rejected so the embedded HEAD and source fingerprint identify the actual APK. Do not rerun the build during the current freeze.
 
@@ -100,7 +102,7 @@ To verify an existing APK without rebuilding:
 
 ```powershell
 .\scripts\verify-apk.ps1 `
-  -ApkPath .\artifacts\android\StudyHTML-0.6.1-alpha.apk `
+  -ApkPath .\artifacts\android\StudyHTML-0.7.0-alpha.apk `
   -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
 ```
 
@@ -123,27 +125,29 @@ The Android shell fails closed if AndroidX WebKit safe messages are unavailable.
 Install on a device or emulator:
 
 ```powershell
-adb install -r .\artifacts\android\StudyHTML-0.6.1-alpha.apk
+adb install -r .\artifacts\android\StudyHTML-0.7.0-alpha.apk
 ```
 
 For future updates, keep the same application ID and signing key, increase `versionCode`, export a JSON backup first, and install with `-r`. Do not uninstall the old APP unless the user explicitly intends to erase its local data.
 
 The `versionCode=1` candidate was cleanly uninstalled and reinstalled on MuMu, launched with airplane mode `1` and active default network `none`, restored the synthetic v1 backup, and reopened the document with its persisted five-point stylus stroke visible. The accepted signed APK retains the completed clean-install/offline smoke evidence; exact observations stay in the ignored QA sidecar. Milestone-D MatePad acceptance is recorded in `docs/android-acceptance.md`.
 
-Web/PWA and Android IndexedDB stores are separate. Migrate with the existing JSON backup format: export from Web/PWA, then use “恢复备份” in the APK. The backup preserves documents, revisions, original HTML, anchors, vector strokes, note pages, text notes, study states, reading progress, and supported settings.
+Web/PWA and Android IndexedDB stores are separate. Migrate with the JSON backup format: export from Web/PWA, then use “恢复备份” in the APK. The backup preserves documents, revisions, original HTML, anchors, vector strokes, note pages, text notes, study states, reading progress, and supported settings. 0.7.0-alpha exports backup v2 and reads v1; older versions reject v2 rather than dropping `routeId`.
 
 ## Review Package
 
 After the final source commit and clean Web build:
 
 ```powershell
-npm.cmd run review:package -- --base b81b0bb --cumulative-base e311144 --name milestone-c
-npm.cmd run review:verify -- review-artifacts\extracted\milestone-c
+npm.cmd run review:package -- --base c42dfeb --name routed-html-0.7.0
+npm.cmd run review:verify -- review-artifacts\extracted\routed-html-0.7.0
 ```
 
 The review ZIP includes Android source, Manifest, Gradle configuration, wrapper, dependency versions, platform adapter, native security tests, shared Web source, docs, tests, `dist/`, stage diff, cumulative diff, inventory, and hashes. It excludes SDKs, caches, native build output, local properties, private data, and signing material. The APK is delivered separately and is not duplicated inside the review ZIP. The generated Web `dist/` assets are included and checksummed; `SHA256SUMS.txt` intentionally does not list itself.
 
 The milestone-C review ZIP remains historical evidence for `0.6.0-alpha`. The previous full `0.6.1-alpha` package uses `--base f44bfdea504036f9be4fa7b0102acf1f78b4f0d7 --name maintenance-0.6.1` and remains tied to `595ac8e`. The revised `9fadf2a` delivery uses a small incremental package for `595ac8e..9fadf2a`; it does not regenerate or overwrite the full historical ZIP.
+
+The `0.7.0-alpha` package uses `--base c42dfeb --name routed-html-0.7.0` and is generated from the committed source/build identity. A later documentation closeout commit may record the final APK hash and review evidence without rebuilding or changing that APK source identity.
 
 ## Troubleshooting
 

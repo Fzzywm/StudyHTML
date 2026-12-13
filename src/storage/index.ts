@@ -3,6 +3,7 @@ import { migrateLegacyState } from '../core/legacy';
 import { parseLegacyJson, validateLegacyJsonForDocument } from '../core/json-import';
 import { isReviewDue, normalizeStudyStates, studyStateSemanticKey } from '../core/review';
 import { sha256Hex } from '../core/sha256';
+import { hasValidRoutedBodyAnchor } from '../core/routed-validation';
 import type {
   AnchorRecord,
   AnnotationSurface,
@@ -38,6 +39,12 @@ function createId(prefix: string): string {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return `${prefix}-${value}`;
+}
+
+const ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function isValidRouteId(value: unknown): value is string {
+  return typeof value === 'string' && ROUTE_ID_PATTERN.test(value);
 }
 
 export async function hashHtml(html: string): Promise<string> {
@@ -777,7 +784,7 @@ export async function saveStroke(stroke: Stroke): Promise<void> {
 async function requireCurrentRevision(
   documentId: string,
   revisionId: string,
-): Promise<void> {
+): Promise<StudyDocument> {
   const document = await db.documents.get(documentId);
   if (!document) throw new Error('数据所属文档不存在。');
   if (document.currentRevisionId !== revisionId) {
@@ -787,11 +794,21 @@ async function requireCurrentRevision(
   if (!revisionIds.includes(revisionId)) {
     throw new Error('数据所属版本与文档不匹配。');
   }
+  return document;
 }
 
-function validateStrokeShape(stroke: Stroke): void {
+function validateStrokeShape(stroke: Stroke, routed: boolean): void {
   if (!stroke.id || !stroke.documentId || !stroke.revisionId) {
     throw new Error('笔划缺少文档或版本身份。');
+  }
+  if (stroke.routeId !== undefined && !isValidRouteId(stroke.routeId)) {
+    throw new Error('笔划路由 ID 无效。');
+  }
+  if (!routed && stroke.routeId !== undefined) {
+    throw new Error('非动态路由版本不能保存路由笔划。');
+  }
+  if (stroke.surface === 'note' && stroke.routeId !== undefined) {
+    throw new Error('笔记笔划不能单独绑定路由。');
   }
   if (stroke.surface !== 'body' && stroke.surface !== 'note') {
     throw new Error('笔划的正文或笔记页身份无效。');
@@ -823,6 +840,12 @@ function validateStrokeShape(stroke: Stroke): void {
   if (!validCoordinateSpace.includes(stroke.coordinateSpace)) {
     throw new Error('笔划坐标空间与正文或笔记页表面不匹配。');
   }
+  if (routed && stroke.surface === 'body') {
+    if (!stroke.routeId) throw new Error('动态路由正文笔划缺少路由 ID。');
+    if (!hasValidRoutedBodyAnchor(stroke)) {
+      throw new Error('动态路由正文笔划必须使用锚点相对坐标和稳定一致的锚点。');
+    }
+  }
 }
 
 export async function saveStrokes(strokes: Stroke[]): Promise<void> {
@@ -831,17 +854,17 @@ export async function saveStrokes(strokes: Stroke[]): Promise<void> {
     'rw',
     [db.documents, db.revisions, db.notePages, db.strokes],
     async () => {
-      const revisions = new Map<string, Promise<void>>();
+      const revisions = new Map<string, Promise<StudyDocument>>();
       const notePages = new Map<string, Promise<NotePage | undefined>>();
       for (const stroke of strokes) {
-        validateStrokeShape(stroke);
         const revisionKey = JSON.stringify([stroke.documentId, stroke.revisionId]);
         let ownership = revisions.get(revisionKey);
         if (!ownership) {
           ownership = requireCurrentRevision(stroke.documentId, stroke.revisionId);
           revisions.set(revisionKey, ownership);
         }
-        await ownership;
+        const document = await ownership;
+        validateStrokeShape(stroke, document.adapter === 'routed');
         if (stroke.surface === 'body') {
           if (stroke.notePageId !== undefined) throw new Error('正文笔划不能绑定笔记页。');
           continue;
@@ -870,8 +893,9 @@ export async function deleteStroke(
   id: string,
   documentId: string,
   revisionId: string,
+  expectedRouteId?: string,
 ): Promise<void> {
-  await deleteStrokes([id], documentId, revisionId);
+  await deleteStrokes([id], documentId, revisionId, undefined, undefined, expectedRouteId);
 }
 
 export async function deleteStrokes(
@@ -880,10 +904,17 @@ export async function deleteStrokes(
   revisionId: string,
   surface?: AnnotationSurface,
   notePageId?: string,
+  expectedRouteId?: string,
 ): Promise<void> {
   if (!ids.length) return;
+  if (expectedRouteId !== undefined && !isValidRouteId(expectedRouteId)) {
+    throw new Error('预期路由 ID 无效。');
+  }
   await db.transaction('rw', [db.documents, db.revisions, db.strokes], async () => {
-    await requireCurrentRevision(documentId, revisionId);
+    const document = await requireCurrentRevision(documentId, revisionId);
+    if (expectedRouteId !== undefined && document.adapter !== 'routed') {
+      throw new Error('非动态路由版本不能按路由删除笔划。');
+    }
     const existing = (await Promise.all(ids.map((id) => db.strokes.get(id)))).filter(
       (stroke): stroke is Stroke => Boolean(stroke),
     );
@@ -892,9 +923,10 @@ export async function deleteStrokes(
         stroke.documentId !== documentId ||
         stroke.revisionId !== revisionId ||
         (surface && stroke.surface !== surface) ||
-        (surface === 'note' && notePageId && stroke.notePageId !== notePageId)
+        (surface === 'note' && notePageId && stroke.notePageId !== notePageId) ||
+        (expectedRouteId !== undefined && stroke.routeId !== expectedRouteId)
       ) {
-        throw new Error('不能删除其他文档、版本、表面或笔记页的笔划。');
+        throw new Error('不能删除其他文档、版本、表面、笔记页或路由的笔划。');
       }
     }
     if (existing.length) await db.strokes.bulkDelete(existing.map((stroke) => stroke.id));
@@ -903,6 +935,9 @@ export async function deleteStrokes(
 
 export async function saveProgress(progress: ReadingProgress): Promise<void> {
   await db.transaction('rw', [db.documents, db.revisions, db.readingProgress], async () => {
+    if (progress.routeId !== undefined && !isValidRouteId(progress.routeId)) {
+      throw new Error('阅读进度路由 ID 无效。');
+    }
     if (
       !progress.id ||
       !progress.documentId ||
@@ -918,7 +953,13 @@ export async function saveProgress(progress: ReadingProgress): Promise<void> {
     ) {
       throw new Error('阅读进度数据格式无效。');
     }
-    await requireCurrentRevision(progress.documentId, progress.revisionId);
+    const document = await requireCurrentRevision(progress.documentId, progress.revisionId);
+    if (document.adapter === 'routed' && !progress.routeId) {
+      throw new Error('动态路由阅读进度缺少路由 ID。');
+    }
+    if (document.adapter !== 'routed' && progress.routeId !== undefined) {
+      throw new Error('非动态路由版本不能保存路由阅读进度。');
+    }
     const existing = await db.readingProgress
       .where('[documentId+revisionId]')
       .equals([progress.documentId, progress.revisionId])
