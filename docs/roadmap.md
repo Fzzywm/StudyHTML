@@ -1,6 +1,6 @@
 # StudyHTML Roadmap
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 | Milestone | Scope | State | Exit Condition |
 | --- | --- | --- | --- |
@@ -9,8 +9,9 @@ Last updated: 2026-12-12
 | B.1 | Final-save PWA barrier, iframe navigation fallback, review ZIP completeness | Conditional independent pass; C authorized | Final HEAD `b81b0bb`, build `b81b0bb-3881febd0501`; Web/PWA release remains pending, while later Android milestone-D acceptance is recorded below |
 | C | Independent Android APK and platform adapter | Complete; ChatGPT independent source/APK review returned a conditional pass | Accepted source `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build `d2b6a99-43da4d445027` |
 | D | MatePad installation, offline, migration, export, and update acceptance | Conditional pass for personal daily trial on 2026-12-10; 16/17 items complete, one accepted experience limitation | Physical results and diagnostic review recorded; not public stable-release acceptance |
-| Maintenance 0.6.1 | Replace suppressed JavaScript confirmations and close the runtime cancellation/targeted-clear finding | Revised local delivery complete on `codex/maintenance-0.6.1`; incremental independent review and MatePad acceptance pending | Signed `0.6.1-alpha` code `2` from `9fadf2a`, focused regression, final APK verification, small incremental review material; then stop |
-| Current | Personal daily use and maintenance | Scoped maintenance only | No new milestone or unrelated optimization without a new explicit user request |
+| Maintenance 0.6.1 | Replace suppressed JavaScript confirmations and close the runtime cancellation/targeted-clear finding | Local delivery complete; user reported normal MatePad physical verification on 2026-12-13; incremental independent review remains separate | Signed `0.6.1-alpha` code `2` from `9fadf2a`, focused regression, final APK verification, small incremental review material |
+| Routed HTML 0.7.0 | Declarative dynamic-routing adapter, bidirectional navigation, route-scoped annotations, progress and backup compatibility | Authorized on `codex/routed-html-0.7.0`; MVP implementation in progress | `0.7.0-alpha` code `3`, synthetic three-chapter fixture, full regression, signed APK, protocol and adaptation docs; then stop for review and MatePad acceptance |
+| Current | Authorized routed-HTML MVP | Implementation in progress on `codex/routed-html-0.7.0` | Stop after `0.7.0-alpha` delivery for independent review and MatePad acceptance |
 | Later | Evidence-driven optimization or native expansion | Deferred | New task book based on real APP diagnostics and explicit authorization |
 
 ## Milestone B Acceptance

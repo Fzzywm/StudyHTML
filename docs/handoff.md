@@ -1,10 +1,12 @@
 # StudyHTML Handoff
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## 1. Current Task And State
 
-The user authorized a scoped `0.6.1-alpha` maintenance task on 2026-12-11 after Android WebView suppressed `window.confirm`, making delete actions appear unresponsive. The candidate uses version code `2`, keeps the accepted code `1` APK and long-term signing identity, and replaces all business confirmations with trusted React dialogs. Work stays on `codex/maintenance-0.6.1`; no push, remote-main merge, public release, or new milestone is authorized. After delivery, stop for ChatGPT independent review and user MatePad covering-install acceptance.
+The user reported on 2026-12-13 that `0.6.1-alpha` MatePad physical verification completed normally. This is recorded as user acceptance feedback without inventing itemized fault-injection or long-soak results.
+
+The user authorized the `0.7.0-alpha` dynamic-routing MVP on 2026-12-13. Work stays on `codex/routed-html-0.7.0`, created from documentation HEAD `c938479`; the accepted `0.6.1-alpha` APK source remains `9fadf2a20398137c423a538864e8f8d36811b55b`. The MVP adds a declarative RoutedHTMLAdapter, bidirectional route navigation, route-scoped body annotations, current-route progress, synthetic coverage, and backward-compatible backup handling. No push, remote-main merge, public release, deployment, or additional milestone is authorized. Stop after delivery for ChatGPT independent review and user MatePad acceptance.
 
 Milestone B.1 is complete at `b81b0bbac92b64dcc1a54612388470a68783f795` with build identity `b81b0bb-3881febd0501`. ChatGPT's independent re-review returned a conditional pass and authorized milestone C.
 
@@ -14,7 +16,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 ## 2. Branch And Git State
 
-- Maintenance branch: `codex/maintenance-0.6.1`; hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7`.
+- Feature branch: `codex/routed-html-0.7.0`; documentation baseline `c938479`; hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7`.
 - v0.5.2 baseline: `cdba316`; milestone A: `e311144`; milestone B implementation: `3269e37`; milestone B final: `363c679`.
 - B.1 implementation: `ed5b8a4`; final commit: `b81b0bb`; clean build ID: `b81b0bb-3881febd0501`.
 - Milestone C starts from B.1 final HEAD and remains on the current branch. C.4 lifecycle implementation is `a354728`; the final transfer-idle lifecycle fix is `49f0c98`. C.5 build/review tooling is committed through `bfc27b4`.
@@ -26,7 +28,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 ## 3. Main Changes
 
-- This archive changes documentation only and creates a commit distinct from accepted APK source `d2b6a99`; it does not modify runtime source or delivered artifacts.
+- The documentation baseline records the user's `0.6.1-alpha` MatePad acceptance and establishes the authorized `0.7.0-alpha` routed-HTML task. Historical accepted APK source `d2b6a99` and its delivered artifacts remain unchanged.
 - `android/`: Kotlin WebView shell, exact-origin `WebViewAssetLoader`, AndroidX WebKit safe messages, restricted SAF transfer, lifecycle acknowledgement, native policy/protocol tests, Manifest, and Gradle configuration.
 - `src/platform/`: Web/Android detection, narrow file adapter, bounded bridge client, and protocol/security tests. Web retains file input/Blob behavior; Android uses SAF and never registers the Web Service Worker.
 - `src/core/final-save.ts`, App, ReaderPage, NoteCanvas, and Android lifecycle: shared `idle`, `preparing`, `freezing`, `draining`, `saved`, and `failed` phases across ordinary writes, imports, restore, note-page initialization, and lifecycle saves.
@@ -58,7 +60,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Verification on the review-fix source: `npm.cmd run typecheck` passed; `npm.cmd run test` 245/245 in 28 files; `npm.cmd run test:review` 10/10; `npm.cmd run test:e2e -- --reporter=line` 137 passed with 1 intentional skip; Kotlin native tests 25/25 after `--rerun-tasks`; `npm.cmd run build` passed with the existing large-chunk warning; `git diff --check` passed.
 - The previous `595ac8e` candidate passed TypeScript, Vitest 256/256 in 28 files, review-script tests 10/10, Playwright 145 passed with 1 intentional skip, Kotlin native tests 29/29 in 8 files, production build, and `git diff --check`. Its MuMu covering installation returned `Success`, code `2` launched, no `com.studyhtml.app` crash entry was present, and pre/post-update synthetic backups had identical counts and stable identities. These are historical results for that candidate.
 - The revised `9fadf2a` source passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, and production build. Its final signed `0.6.1-alpha` code `2` APK passed package/version, non-debuggable, permission, certificate, zipalign, and asset verification. The full Vitest, full Playwright, review-script, and Kotlin suites were not repeated for this scoped runtime fix.
-- The user then limited emulator work to smoke checks. Retained manual observations are recorded in `docs/android-acceptance.md`; remaining manual flows are explicitly pending MatePad acceptance.
+- The user then limited emulator work to smoke checks. Retained manual observations are recorded in `docs/android-acceptance.md`; the user subsequently reported normal `0.6.1-alpha` MatePad physical verification on 2026-12-13.
 - Final signed emulator QA on `991bf0c` repeated clean installation and offline cold launch, restored 17 records with 0 conflicts, exported 2 strokes with stable IDs through SAF, reached `STOPPED` 434 ms after Home, and reopened after force-stop with the persisted stroke visible. No application crash or native-bridge error was observed. A scoped re-review closed the previous three Important and four Minor findings.
 - ChatGPT's independent milestone-C source/APK security review later returned a conditional pass. The original APK, certificate, sidecar, and review package remain the evidence for accepted source `d2b6a99`.
 - Milestone D physical acceptance on 2026-12-10 used Huawei MatePad, HarmonyOS 4.2.0, and Huawei Stylus. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. Verified flows include first offline launch, medical import, seven interactions, formulas, sidebar layout, independent notes, rotation, stroke persistence, force-stop recovery, JSON import/export, and PWA-backup migration.
@@ -83,10 +85,10 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 - Native subframe illegal-navigation handling is overly broad, and native file reads/writes may block the UI thread.
 - Lifecycle save-failure confirmation and the five-second destruction fallback retain loss risk.
 - Picker/parse-specific coverage and extreme large-file behavior remain unverified.
-- MatePad covering installation and long-term daily use remain unverified.
+- The user reported normal MatePad physical verification of `0.6.1-alpha`; itemized fault-injection and long-term daily-use details beyond that report remain unverified.
 - The medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed and no fix is claimed.
 - PWA cache isolation and activation timing/timeout remain Web release blockers, not milestone-C blockers.
-- ChatGPT incremental review of the revised `0.6.1-alpha` runtime fix and user MatePad covering-install acceptance remain pending. Previous-candidate emulator smoke and retained observations do not replace either gate.
+- ChatGPT incremental review of the revised `0.6.1-alpha` runtime fix remains a separate state. The user reported normal `0.6.1-alpha` MatePad physical verification on 2026-12-13; no unreported itemized result is claimed.
 
 ## 7. Read First In A New Session
 
@@ -94,7 +96,7 @@ The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, bu
 
 ## 8. Next Milestone Boundary
 
-The current task ends after `0.6.1-alpha` signed delivery, emulator evidence, and the minimal review package. No further task is authorized. Wait for ChatGPT independent review and user MatePad covering-install acceptance; do not automatically start a new milestone or repeat completed work.
+The current task is the authorized `0.7.0-alpha` routed-HTML MVP. It ends after focused development tests, one necessary full regression, final signed APK, protocol/adaptation documentation, synthetic fixture, compatibility notes, and minimal review material. Wait for ChatGPT independent review and user MatePad acceptance; do not automatically start another milestone or repeat completed work.
 
 ## 9. Do Not Repeat
 
@@ -105,7 +107,7 @@ The current task ends after `0.6.1-alpha` signed delivery, emulator evidence, an
 
 ## 10. User Confirmations Needed
 
-- None for the authorized `0.6.1-alpha` implementation. Future maintenance requires a new explicit user request.
+- None for the authorized `0.7.0-alpha` MVP. Any scope expansion, destructive migration, native security change, push, merge, publication, or deployment requires a new explicit user request.
 
 ## 11. Review Artifacts
 
@@ -135,5 +137,5 @@ The revised runtime fix uses a small incremental package containing the `595ac8e
 ## 12. Suggested Next Session Prompt
 
 ```text
-请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md、docs/maintenance-0.6.1-matepad-checklist.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 的历史验收保持有效；0.6.1-alpha 是针对 Android WebView 抑制 window.confirm 的专项维护候选，version code 为 2。当前任务在交付后停止，等待 ChatGPT 独立审查和用户 MatePad 覆盖安装验收。不要自动开启新里程碑，不要推送 GitHub、合并远程 main、公开仓库、发布 Release 或修改历史验收产物；所有沟通和交付报告使用中文。
+请先读取 AGENTS.md、docs/project-status.md、docs/handoff.md、docs/roadmap.md、docs/architecture.md、docs/known-issues.md、docs/test-report.md、docs/android-acceptance.md、docs/maintenance-0.6.1-matepad-checklist.md 及相关 ADR，并检查 Git 状态。StudyHTML 0.6.0-alpha 的历史验收和 0.6.1-alpha 的用户真机验收保持有效；当前在 codex/routed-html-0.7.0 实施 0.7.0-alpha 动态路由 MVP，version code 为 3。完成交付后停止，等待 ChatGPT 独立审查和用户 MatePad 验收。不要推送 GitHub、合并远程 main、公开仓库、发布 Release、部署或修改历史验收产物；所有沟通和交付报告使用中文。
 ```

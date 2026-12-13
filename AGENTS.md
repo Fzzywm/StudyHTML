@@ -6,7 +6,7 @@ This repository is a privacy-clean source snapshot. The original development rep
 
 StudyHTML is a local-first interactive HTML notebook reader. The long-term product goal is a safe, independent, offline-installable app that preserves imported textbooks, body annotations, independent notes, review state, and reading progress across agent sessions and app updates.
 
-The project is in daily use and maintenance. Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator evidence, covering-update evidence, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, and occasional loading/body-handwriting lag was accepted as a limitation. A scoped `0.6.1-alpha` maintenance task was explicitly authorized on 2026-12-11 to replace suppressed JavaScript confirmation dialogs and verify the Android update path; it does not open a new milestone.
+The project is in daily use and maintenance. Milestone C.1 through C.5 implementation, automated verification, signed candidate build, clean-emulator evidence, covering-update evidence, review-package generation/extraction verification, lifecycle/SAF hardening, and whole-branch review fixes are complete. ChatGPT's independent milestone-C source/APK security review returned a conditional pass. Milestone D MatePad acceptance on 2026-12-10 returned a conditional pass for personal daily trial: 16 of 17 items were completed, and occasional loading/body-handwriting lag was accepted as a limitation. The user subsequently reported normal MatePad verification of `0.6.1-alpha` on 2026-12-13. The current authorized task is the scoped `0.7.0-alpha` routed-HTML MVP; it does not authorize unrelated milestones or optimizations.
 
 The accepted APK source commit is `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, with build identity `d2b6a99-43da4d445027`, application ID `com.studyhtml.app`, version name `0.6.0-alpha`, and version code `1`. The original APK, signing certificate, ignored build sidecar, and review package remain the delivery evidence. A later documentation archive commit must remain distinct from that accepted APK source commit and must not rebuild or overwrite the artifacts.
 
@@ -62,15 +62,15 @@ Main source boundaries:
 
 - Keep one shared React/TypeScript/Vite reader core.
 - Platform capabilities must sit behind a narrow adapter boundary: file picker, import/export, lifecycle, updates, diagnostics, and storage.
-- The Android route is Kotlin/Java WebView plus AndroidX WebKit. The fixed package is `com.studyhtml.app`; version name is `0.6.0-alpha`; final version code is `1`; the fixed local page is `https://appassets.androidplatform.net/assets/www/index.html`; signing material remains local and untracked.
-- The `0.6.1-alpha` maintenance candidate keeps the same package, origin, Dexie v4/nine tables, offline policy, and long-term signing certificate, with version code `2`. The user-installed `0.6.0-alpha` remains version code `1`; earlier emulator-only code `2` builds were not delivered.
+- The Android route is Kotlin/Java WebView plus AndroidX WebKit. The fixed package is `com.studyhtml.app`; the accepted `0.6.0-alpha` remains version code `1`; the fixed local page is `https://appassets.androidplatform.net/assets/www/index.html`; signing material remains local and untracked.
+- The user-accepted `0.6.1-alpha` remains version code `2`. The authorized `0.7.0-alpha` routed-HTML candidate targets version code `3` and keeps the same package, origin, Dexie v4/nine tables, offline policy, and long-term signing certificate.
 - The release certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`. The exact delivered APK SHA-256 and final source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar.
 - The APP build must not register the Web deployment Service Worker.
 - Do not migrate IndexedDB to SQLite without new evidence and explicit authorization.
 
 ## 7. Git, Commits, And Tests
 
-- Current maintenance branch: `codex/maintenance-0.6.1`; hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` and must not be merged or pushed during this task.
+- Current feature branch: `codex/routed-html-0.7.0`, created from documentation HEAD `c938479`; the accepted `0.6.1-alpha` APK source remains `9fadf2a20398137c423a538864e8f8d36811b55b`. Hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` and must not be merged or pushed during this task.
 - v0.5.2 baseline: `cdba316`; milestone A: `e311144`.
 - B.1 final HEAD: `b81b0bb`; B.1 build identity: `b81b0bb-3881febd0501`.
 - Do not merge to `main`, push, create remote PRs, reset destructively, delete baselines, or overwrite unrelated user changes.
@@ -85,8 +85,8 @@ npm.cmd run test:e2e -- --reporter=line
 npm.cmd run test:review
 git diff --check
 .\gradlew.bat -p android testDebugUnitTest assembleDebug
-.\scripts\build-android.ps1 -VersionCode 2
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.6.1-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
+.\scripts\build-android.ps1 -VersionCode 3
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.7.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
 ```
 
 - Record exact counts, build identity, skipped tests, and unverified physical-device items in `docs/test-report.md`.
@@ -137,10 +137,10 @@ Playwright uses the production `dist/` preview. Build before browser tests.
 - Milestone D was accepted on 2026-12-10 for personal daily trial on Huawei MatePad, HarmonyOS 4.2.0, with Huawei Stylus. The 17-item checklist had 16 completed items and one accepted experience limitation: occasional slight lag during initial loading and body handwriting. Installation/offline passed 3/3, textbook/writing 5/6, data safety 5/5, and diagnostics 3/3. This is not public stable-release acceptance.
 - The accepted Android artifact remains `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` / `d2b6a99-43da4d445027`; the documentation archive commit is separate. Emulator QA used version codes `1` through `5`; delivered code remains `1`.
 - Android lifecycle ACK is sent only after all native selection, transfer, parsing, and diagnostics-export work settles and final save completes, including failure paths. Import/export digests are incremental, export UTF-8 is bounded, and Android backup no longer allocates a duplicate Blob. `onStop()` is non-blocking; `onDestroy()` defers WebView destruction until lifecycle saves settle or the documented five-second safety timeout. SAF export refuses a non-empty destination instead of truncating it.
-- Accepted but unresolved maintenance items include occasional loading/body-writing lag, overly broad native subframe illegal-navigation handling, possible UI-thread blocking during native file I/O, lifecycle save-failure confirmation and five-second destruction fallback risk, picker/parse-specific coverage and extreme large-file behavior, MatePad covering installation and long-term use, and the existing Web/PWA cache/update blockers. Do not start fixes without a new explicit user request.
+- Accepted but unresolved maintenance items include occasional loading/body-writing lag, overly broad native subframe illegal-navigation handling, possible UI-thread blocking during native file I/O, lifecycle save-failure confirmation and five-second destruction fallback risk, picker/parse-specific coverage and extreme large-file behavior, long-term use beyond the user's summary acceptance, and the existing Web/PWA cache/update blockers. Do not start unrelated fixes without a new explicit user request.
 - The medical import timeout did not reproduce in the diagnostic package; root cause remains unconfirmed and no fix is claimed.
 - PWA navigation cache isolation and update activation timing/timeout remain Web release blockers, not milestone-C APK blockers.
-- The `0.6.1-alpha` maintenance change replaces all business `window.confirm` calls with a trusted React confirmation dialog, adds Android back-event handling for that dialog, revalidates deletion/clear snapshots, drains pending writes before clearing, and preserves undo for annotation clearing. The runtime review fix also accepts `CANCEL_ACTIVE_INPUT`, requires an explicit cancellation receipt, and clears only stroke IDs whose deletion has already persisted. Independent incremental ChatGPT review and MatePad covering-install acceptance remain pending until separately completed.
+- The `0.6.1-alpha` maintenance change replaces all business `window.confirm` calls with a trusted React confirmation dialog, adds Android back-event handling for that dialog, revalidates deletion/clear snapshots, drains pending writes before clearing, and preserves undo for annotation clearing. The runtime review fix also accepts `CANCEL_ACTIVE_INPUT`, requires an explicit cancellation receipt, and clears only stroke IDs whose deletion has already persisted. On 2026-12-13 the user reported that MatePad physical verification of `0.6.1-alpha` completed normally. This records the user's actual acceptance feedback without inventing itemized fault-injection results.
 - The revised `0.6.1-alpha` APK source is `9fadf2a20398137c423a538864e8f8d36811b55b`, build identity `9fadf2a-bad0eb181172`, version code `2`. Final signed verification passed. The previous `595ac8e` candidate, its 191-file review package, and its emulator evidence remain historical and are retained separately; they are not presented as revised-candidate results.
 
 ## 12. Review Package Rules

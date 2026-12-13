@@ -1,6 +1,6 @@
 # StudyHTML Android Acceptance
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Scope
 
@@ -27,7 +27,11 @@ The following evidence belongs to `595ac8e` and is retained as historical candid
 - A post-delete backup still contained the untouched document, revision, 5 anchors, 2 body strokes, 6 note pages, progress, and settings. The deleted synthetic document and its revision were absent.
 - Local evidence is under ignored `artifacts/android/maintenance-0.6.1/`; it contains synthetic data only and is excluded from Git and the review ZIP.
 
-### MatePad Acceptance Still Required
+### MatePad Acceptance
+
+On 2026-12-13 the user reported that `0.6.1-alpha` MatePad physical verification completed normally. This records the user's actual acceptance feedback. The user did not provide itemized fault-injection or long-soak results, so this document does not mark those unreported checks as executed.
+
+The original checklist remains below as a reference for future regression review:
 
 - Physical covering installation from `0.6.0-alpha` code `1` to `0.6.1-alpha` code `2` without uninstalling.
 - Preservation of existing documents, body strokes, independent notes, review state, and reading progress.
@@ -37,7 +41,7 @@ The following evidence belongs to `595ac8e` and is retained as historical candid
 - Deletion persistence after force-stop/restart on the physical device.
 - Overall UI presentation and interaction experience on Huawei WebView.
 
-These items are pending user acceptance and are not claimed as passed by emulator or desktop tests.
+Emulator and desktop tests do not replace the user's physical-device feedback. No additional itemized physical result is inferred from the summary acceptance.
 
 ## Milestone D MatePad Acceptance
 
@@ -184,7 +188,7 @@ The `10c32f5` current-source debug build passed the offline restore, lifecycle-r
 ## Not Verified
 
 - MatePad covering installation of the delivered APK.
-- MatePad covering installation of `0.6.1-alpha` and confirmation-dialog behavior on Huawei WebView.
+- Itemized `0.6.1-alpha` fault-injection and long-soak details beyond the user's summary acceptance.
 - Long-term daily-use and storage-quota pressure behavior.
 - Exhaustive Huawei Stylus Gen 3 pressure-curve, hover, and palm-rejection coverage beyond the accepted checklist.
 - Picker/parse-specific failure coverage and extreme large-file behavior.

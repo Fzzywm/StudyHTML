@@ -1,6 +1,6 @@
 # StudyHTML Known Issues
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## KI-001: Old Chrome 81 Lag And Lower-Viewport Blank
 
@@ -221,9 +221,9 @@ Last updated: 2026-12-12
 
 - Priority: P2 acceptance gap.
 - Module: Delivered Android APK update and daily-use behavior.
-- Symptom: The accepted `versionCode=1` APK and the new `0.6.1-alpha` `versionCode=2` candidate have not received physical MatePad covering-install or long-term-use validation.
-- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows, not a physical covering update or long-term soak. The `0.6.1-alpha` code `2` emulator covering installation returned `Success`, launched normally, and preserved identical synthetic backup counts and stable identities. This does not replace MatePad acceptance.
-- Current judgment: Do not mark these items passed. Any future update must preserve the package and signing identity and use a higher version code.
+- Symptom: Long-term daily-use validation remains incomplete. The user reported on 2026-12-13 that `0.6.1-alpha` MatePad physical verification completed normally, but did not provide an itemized long-soak report.
+- Evidence: Earlier same-key covering-update evidence is emulator evidence with test version codes; milestone D verified clean installation and scoped daily-use flows. The `0.6.1-alpha` code `2` emulator covering installation returned `Success`, launched normally, and preserved identical synthetic backup counts and stable identities. The later user feedback accepts the physical `0.6.1-alpha` verification without fabricating unreported itemized results.
+- Current judgment: Record the user's summary physical acceptance without inventing itemized long-soak results. Any future update must preserve the package and signing identity and use a higher version code.
 - Status: Open and deferred under the development freeze.
 - Planned version: None assigned.
 
@@ -234,5 +234,5 @@ Last updated: 2026-12-12
 - Symptom: Tapping delete or clear actions appeared to do nothing because Android WebView suppresses JavaScript `confirm` when no `WebChromeClient` is configured.
 - Evidence: Source inspection found three business `window.confirm` calls and no `WebChromeClient`; Android documentation states that `confirm` is suppressed and immediately returns false in that configuration.
 - Current judgment: Use a trusted React dialog with explicit target/scope, cancellation paths, busy locking, snapshot revalidation, visible errors, and retry. Do not auto-accept dialogs or enable popups for imported HTML.
-- Status: Implemented and signed in the revised `0.6.1-alpha` candidate `9fadf2a` with focused protocol/runtime/unit/browser coverage and final APK verification. The runtime review fix accepts active-input cancellation, waits for its receipt, and clears only persisted target stroke IDs. Previous `595ac8e` emulator evidence is retained separately. ChatGPT incremental review and MatePad covering-install acceptance remain pending.
+- Status: Implemented and signed in the revised `0.6.1-alpha` candidate `9fadf2a` with focused protocol/runtime/unit/browser coverage and final APK verification. The runtime review fix accepts active-input cancellation, waits for its receipt, and clears only persisted target stroke IDs. Previous `595ac8e` emulator evidence is retained separately. The user reported normal MatePad physical verification on 2026-12-13; ChatGPT incremental review remains a separate state.
 - Planned version: `0.6.1-alpha`, version code `2`.

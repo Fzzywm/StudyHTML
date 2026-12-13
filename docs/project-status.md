@@ -1,6 +1,6 @@
 # StudyHTML Project Status
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Current Facts
 
@@ -8,13 +8,13 @@ Last updated: 2026-12-12
 | --- | --- |
 | Product | StudyHTML local-first HTML notebook reader |
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
-| Android alpha | `0.6.1-alpha` maintenance candidate, version code `2`; accepted `0.6.0-alpha` remains code `1` |
-| Current branch | `codex/maintenance-0.6.1`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
+| Android alpha | `0.7.0-alpha` routed-HTML MVP in development, target version code `3`; user-accepted `0.6.1-alpha` remains code `2` |
+| Current branch | `codex/routed-html-0.7.0`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
 | Maintenance APK source | `9fadf2a20398137c423a538864e8f8d36811b55b` |
 | Maintenance build identity | `9fadf2a-bad0eb181172` |
 | v0.5.2 baseline | `cdba316` |
 | Milestone A commit | `e311144` |
-| Current phase | Scoped `0.6.1-alpha` confirmation-dialog maintenance; stop after delivery for independent review and MatePad covering-install acceptance |
+| Current phase | Authorized `0.7.0-alpha` dynamic-routing MVP; stop after delivery for ChatGPT independent review and user MatePad acceptance |
 | Milestone C independent review | ChatGPT conditional pass for source and APK |
 | Milestone D acceptance | Conditional pass for personal daily trial on 2026-12-10; 16/17 items complete, one accepted experience limitation |
 | Accepted APK source commit | `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635` |
@@ -67,11 +67,12 @@ Last updated: 2026-12-12
 - The previous `595ac8e` candidate passed package/version, certificate, permission, alignment, and asset verification. Its MuMu covering installation returned `Success`, code `2` launched, and pre/post-update synthetic backups retained identical counts and stable identities. Its 191-file review ZIP verified after extraction with 190 SHA-256 entries. These remain historical candidate evidence.
 - The revised `9fadf2a` candidate closed the runtime cancellation/clear finding and passed focused TypeScript, Vitest 65/65 in 4 files, Playwright 2/2, production build, final signed build, and independent APK verification. The new APK keeps package `com.studyhtml.app`, version `0.6.1-alpha`, version code `2`, and the long-term certificate; the accepted code `1` APK and previous `595ac8e` artifacts were not overwritten.
 - The revised delivery uses a small incremental review package rather than regenerating the full ZIP. No push, remote-main merge, public release, or Release publication occurred.
+- On 2026-12-13 the user reported that `0.6.1-alpha` MatePad physical verification completed normally. The repository records that user feedback as acceptance evidence; it does not invent item-by-item fault-injection results that the user did not report.
 
 ## Completed But Not Physically Verified
 
 - Web/PWA installation, offline cold start, update preservation, file handling, and long-session behavior on MatePad remain separate from Android acceptance.
-- MatePad covering installation of the delivered APK and long-term daily-use behavior remain unverified.
+- The user reported normal MatePad physical verification of `0.6.1-alpha`; itemized fault-injection and long-term daily-use details beyond that report remain unverified.
 - Picker/parse-specific failure coverage, extreme large-file behavior, and storage-quota pressure on the physical device remain unverified.
 - Broader pressure-curve, palm-rejection, failure-rollback, review-workflow, revision, and long-document stress cases outside the 17-item milestone-D checklist remain unverified.
 - Emulator QA used version codes `1` through `5`; delivered code remains `1`.
@@ -84,7 +85,7 @@ Last updated: 2026-12-12
 - The revised `9fadf2a` runtime fix passed TypeScript, focused Vitest 65/65 in 4 files, Playwright 2/2 across desktop and tablet, production build, final signed build, and APK verification. Full Vitest, full Playwright, review-script, and Kotlin suites were not repeated because the change was confined to the reader protocol/runtime and focused coverage.
 - During E2E stabilization, the new note-clearing test initially read tablet drawer coordinates before animation completion and later used the wrong close control for desktop. The test now waits for drawer animation and uses the actual drawer-close or sidebar-toggle path; four focused desktop/tablet repeats passed before the final full run.
 - An earlier parallel Gradle/Vitest run produced two transient `window is not defined` teardown errors in `NoteCanvas`; isolated and final sequential Vitest runs were clean. No application change was made for that timing fluctuation.
-- The revised signed APK build and certificate comparison are complete. Emulator covering-update and retained manual observations belong to the previous `595ac8e` candidate and were not repeated for `9fadf2a`; remaining manual interaction and physical covering-install items are pending MatePad acceptance and are not claimed as passed.
+- The revised signed APK build and certificate comparison are complete. Emulator covering-update and retained manual observations belong to the previous `595ac8e` candidate and were not repeated for `9fadf2a`; the user subsequently reported normal MatePad physical verification of `0.6.1-alpha` on 2026-12-13.
 
 ## Archive And Freeze
 
@@ -93,8 +94,8 @@ Milestones C and D are closed for this development cycle with conditional indepe
 ## Not Yet Completed Or Verified
 
 - Public stable-release approval has not been granted.
-- MatePad covering installation and long-term use have not been verified.
-- MatePad acceptance of `0.6.1-alpha` confirmation/cancel/close/back behavior, independent-note clearing, undo/redo, visible failure retry, duplicate-click protection, and physical deletion persistence remains pending.
+- The user reported normal MatePad physical verification of `0.6.1-alpha`; long-term use and unreported itemized checks have not been independently verified.
+- `0.6.1-alpha` MatePad physical verification is accepted based on the user's 2026-12-13 feedback; no unreported itemized fault-injection result is claimed.
 - The accepted occasional loading/body-handwriting lag and the other recorded maintenance risks remain unresolved by design.
 - Full-text search, cloud sync, PDF export, multi-resource ZIP import/export, and HarmonyOS NEXT app.
 
@@ -114,17 +115,17 @@ Milestones C and D are closed for this development cycle with conditional indepe
 - The earlier medical import timeout did not reproduce in the diagnostic package; native reads completed in hundreds of milliseconds. Root cause remains unconfirmed, no timeout or bridge behavior was changed, and no fix is claimed.
 - Milestone D found occasional slight lag during initial loading and body handwriting. The user accepts this limitation for personal daily use; it remains an open maintenance item and no performance fix is claimed.
 - Native subframe illegal-navigation handling is broader than necessary, native file reads/writes may block the UI thread, lifecycle save-failure confirmation and the five-second destruction fallback retain loss risk, and picker/parse-specific and extreme large-file coverage remains incomplete.
-- MatePad covering installation and long-term use remain unverified.
+- The user reported normal MatePad physical verification of `0.6.1-alpha`; long-term use and unreported itemized checks remain unverified.
 - PWA navigation cache isolation and update activation timing/timeout remain Web release blockers, not milestone-C APK blockers.
 
 ## Allowed Next Task
 
-The `0.6.1-alpha` task is authorized only through signed delivery, emulator evidence, and the minimal review package. After delivery, no new task is authorized: wait for ChatGPT independent review and user MatePad covering-install acceptance. Do not automatically start a new milestone or repeat completed review, build, or acceptance work.
+The user authorized the `0.7.0-alpha` dynamic-routing MVP on branch `codex/routed-html-0.7.0`. Implement the declared routed protocol, runtime navigation, route-scoped annotations, progress/notes compatibility, synthetic fixture, documentation, focused tests, one final full regression, signed APK, and minimal review material. Stop after delivery for ChatGPT independent review and user MatePad acceptance. Do not push, merge, publish, deploy, or start another milestone.
 
 ## Latest User Product Direction
 
 - Final product must be independently installable, fully offline, and not depend on Netlify or another external site.
 - Do not rewrite currently working modules because of historical Chrome 81 failures.
 - Preserve Web/PWA and Android as one shared core with a narrow platform adapter.
-- Keep the accepted `0.6.0-alpha` APK and evidence unchanged; use `0.6.1-alpha` only after the user completes covering-install acceptance.
+- Keep the accepted `0.6.0-alpha` and user-accepted `0.6.1-alpha` APKs and evidence unchanged; deliver `0.7.0-alpha` as a separate version code `3` candidate.
 - Use Chinese for all subsequent communication and delivery reports.
