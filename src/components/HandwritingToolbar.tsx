@@ -1,7 +1,6 @@
 import {
   BookOpen,
   Eraser,
-  Hand,
   Highlighter,
   PenLine,
   Redo2,
@@ -10,7 +9,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import type { AnnotationSurface, ReaderSettings, Tool } from '../core/types';
 
 interface HandwritingToolbarProps {
@@ -27,7 +26,7 @@ interface HandwritingToolbarProps {
 
 const colors = ['#b03a2e', '#1a4d8f', '#1e6b4f', '#a86b00', '#6b21a8', '#1f2933'];
 
-export function HandwritingToolbar({
+export const HandwritingToolbar = memo(function HandwritingToolbar({
   settings,
   surface,
   canUndo,
@@ -79,7 +78,7 @@ export function HandwritingToolbar({
             data-testid={`mode-${value}`}
             onClick={() => onChange({ mode: value })}
           >
-            <Icon size={16} />
+            <Icon size={15} />
             <span>{label}</span>
           </button>
         ))}
@@ -121,7 +120,7 @@ export function HandwritingToolbar({
             data-testid={`tool-${value}`}
             onClick={() => onChange({ tool: value })}
           >
-            <Icon size={18} />
+            <Icon size={17} />
           </button>
         ))}
         <button
@@ -129,12 +128,13 @@ export function HandwritingToolbar({
           className={`icon-button straight-line-toggle ${straightLineActive ? 'active' : ''}`}
           aria-label={straightLineLabel}
           aria-pressed={straightLineActive}
+          data-straight-line={straightLineActive ? 'on' : 'off'}
           title={isDrawingTool ? `${straightLineLabel}：${straightLineActive ? '开启' : '关闭'}` : '仅普通笔和荧光笔支持直线模式'}
           data-testid="toggle-straight-line"
           disabled={!isDrawingTool}
           onClick={toggleStraightLine}
         >
-          <Slash size={17} />
+          <Slash size={16} />
         </button>
       </div>
 
@@ -194,26 +194,15 @@ export function HandwritingToolbar({
 
       <div className="tool-group">
         <button type="button" className="icon-button" aria-label="撤销" title="撤销" disabled={!canUndo} onClick={onUndo}>
-          <Undo2 size={18} />
+          <Undo2 size={17} />
         </button>
         <button type="button" className="icon-button" aria-label="重做" title="重做" disabled={!canRedo} onClick={onRedo}>
-          <Redo2 size={18} />
+          <Redo2 size={17} />
         </button>
         <button type="button" className="icon-button" aria-label="清空当前批注" title="清空当前批注" onClick={onClear}>
-          <Trash2 size={18} />
+          <Trash2 size={17} />
         </button>
       </div>
-
-      <button
-        type="button"
-        className={`touch-toggle ${settings.touchDraw ? 'active' : ''}`}
-        aria-pressed={settings.touchDraw}
-        title="允许手指在书写模式中批注"
-        onClick={() => onChange({ touchDraw: !settings.touchDraw })}
-      >
-        <Hand size={17} />
-        <span>手指书写</span>
-      </button>
     </div>
   );
-}
+});

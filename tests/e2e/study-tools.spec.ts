@@ -251,7 +251,7 @@ test('revision import, switching, isolation, and confirmed deletion preserve old
 
   await page.getByRole('button', { name: 'Versioned Notes', exact: true }).click();
   await expect(page.frameLocator('[data-testid="reader-frame"]').locator('body')).toContainText('Version one body');
-  await expect(page.getByText('安全模式', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('安全模式')).toBeVisible();
   await expect(
     page.frameLocator('[data-testid="reader-frame"]').locator('.studyhtml-stroke-layer [data-stroke-id]'),
   ).toHaveCount(1);

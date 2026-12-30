@@ -1097,19 +1097,19 @@ input:focus-visible {
 .reader-header {
   position: relative;
   z-index: 70;
-  min-height: 60px;
+  min-height: 38px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 2px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 
 .icon-button {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -1120,10 +1120,23 @@ input:focus-visible {
   color: var(--muted);
 }
 
-.icon-button:hover:not(:disabled),
+@media (hover: hover) and (pointer: fine) {
+  .icon-button:hover:not(:disabled):not(.active) {
+    color: var(--accent);
+    background: #eef3f9;
+  }
+}
+
 .icon-button.active {
   color: var(--accent);
+  border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+.icon-button.straight-line-toggle.active {
+  color: #ffffff;
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .back-button {
@@ -1133,32 +1146,44 @@ input:focus-visible {
 .reader-title-block {
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
 }
 
 .reader-title-block strong {
   overflow: hidden;
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.reader-title-block span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 11px;
+.reader-trust-badge {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 4px;
+}
+
+.reader-trust-badge.static {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.reader-trust-badge.interactive {
+  color: var(--amber);
+  background: var(--amber-soft);
 }
 
 .reader-document-switch {
-  min-width: 120px;
-  max-width: min(280px, 28vw);
+  min-width: 112px;
+  max-width: min(240px, 24vw);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 5px;
+  padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--muted);
@@ -1168,7 +1193,7 @@ input:focus-visible {
 .reader-document-switch select {
   min-width: 0;
   width: 100%;
-  min-height: 34px;
+  min-height: 28px;
   border: 0;
   outline: 0;
   background: transparent;
@@ -1178,17 +1203,17 @@ input:focus-visible {
 }
 
 .save-status {
-  min-width: 86px;
+  min-width: 72px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
-  padding: 5px 9px;
+  padding: 3px 7px;
   border-radius: 5px;
   color: var(--muted);
   background: #eef2f6;
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1223,20 +1248,20 @@ input:focus-visible {
 }
 
 .compact-button {
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 8px;
   font-size: 12px;
 }
 
 .handwriting-toolbar {
   position: relative;
   z-index: 70;
-  min-height: 54px;
+  min-height: 34px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 12px;
+  gap: 7px;
+  padding: 2px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   overflow-x: auto;
@@ -1246,19 +1271,19 @@ input:focus-visible {
 .segmented {
   display: inline-flex;
   flex: none;
-  padding: 2px;
+  padding: 1px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface-soft);
 }
 
 .segmented button {
-  min-height: 32px;
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 0 10px;
+  gap: 4px;
+  padding: 0 8px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -1275,7 +1300,7 @@ input:focus-visible {
 
 .toolbar-divider {
   width: 1px;
-  height: 26px;
+  height: 20px;
   flex: none;
   background: var(--line);
 }
@@ -1290,14 +1315,14 @@ input:focus-visible {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 2px;
 }
 
 .color-swatch,
 .native-color {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex: none;
   padding: 0;
   border: 2px solid var(--surface);
@@ -1414,6 +1439,7 @@ input:focus-visible {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  contain: layout style paint;
   background: var(--surface-soft);
 }
 
@@ -1621,6 +1647,7 @@ input:focus-visible {
 .document-stage {
   min-width: 0;
   min-height: 0;
+  contain: layout style paint;
   background: #e5e9ed;
 }
 
@@ -1639,7 +1666,7 @@ input:focus-visible {
 }
 
 .reader-page.fixed .document-scroll {
-  padding: 12px;
+  padding: 4px 8px;
 }
 
 .reader-page.fixed .document-frame {
@@ -1737,7 +1764,8 @@ input:focus-visible {
     z-index: 80;
     visibility: hidden;
     box-shadow: 0 0 32px rgba(15, 23, 32, 0.2);
-    transition: transform 180ms ease, visibility 180ms ease;
+    will-change: transform;
+    transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), visibility 140ms linear;
   }
 
   .toc-panel {
@@ -1774,6 +1802,17 @@ input:focus-visible {
 
   .reader-page.fixed .document-scroll {
     padding: 8px;
+  }
+}
+
+@media (max-width: 900px) {
+  .compact-button span {
+    display: none;
+  }
+
+  .compact-button {
+    width: 32px;
+    padding: 0;
   }
 }
 
@@ -1867,8 +1906,8 @@ input:focus-visible {
   }
 
   .reader-header {
-    gap: 8px;
-    padding: 7px 8px;
+    gap: 6px;
+    padding: 2px 6px;
   }
 
   .reader-title-block strong {
@@ -1876,35 +1915,49 @@ input:focus-visible {
   }
 
   .reader-document-switch {
-    min-width: 92px;
-    max-width: 34vw;
-  }
-
-  .compact-button span {
-    display: none;
-  }
-
-  .compact-button {
-    width: 36px;
-    padding: 0;
+    min-width: 84px;
+    max-width: 32vw;
   }
 
   .save-status {
-    min-width: 74px;
-    padding: 5px 6px;
+    min-width: 68px;
+    padding: 3px 5px;
     font-size: 11px;
   }
 
   .handwriting-toolbar {
-    padding: 7px 8px;
+    padding: 2px 6px;
   }
 
   .reader-notices {
-    padding: 7px 8px;
+    padding: 6px 8px;
   }
 }
 
 @media (pointer: coarse) {
+  .reader-header {
+    min-height: 44px;
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .handwriting-toolbar {
+    min-height: 44px;
+    gap: 6px;
+    padding: 0 6px;
+    scrollbar-width: none;
+  }
+
+  .handwriting-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .segmented {
+    padding: 0;
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
   .primary-button,
   .secondary-button,
   .danger-button,
@@ -1936,7 +1989,7 @@ input:focus-visible {
   }
 
   .color-swatches {
-    gap: 8px;
+    gap: 6px;
   }
 
   .color-swatch,

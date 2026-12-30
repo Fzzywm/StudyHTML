@@ -8,7 +8,7 @@ Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件�
 
 本仓库是经过隐私清理的独立源码快照，不继承原始开发历史，也不包含私人教材、笔记、诊断原始数据、签名材料或 APK。原始基线、排除范围和维护边界见 [私有托管说明](docs/hosting.md)。
 
-当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android 当前交付候选：`0.8.0-alpha`，包名 `com.studyhtml.app`，version code `4`；此前 `0.7.0-alpha` 保持 code `3`，用户已验收的 `0.6.1-alpha` 保持 code `2`，历史 `0.6.0-alpha` 保持 code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
+当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android 当前交付候选：`0.8.1-alpha`，包名 `com.studyhtml.app`，version code `5`；此前 `0.8.0-alpha` 保持 code `4`，`0.7.0-alpha` 保持 code `3`，用户已验收的 `0.6.1-alpha` 保持 code `2`，历史 `0.6.0-alpha` 保持 code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
 
 `0.5.2` 主要优化阅读器性能：双侧栏同时收起时 iframe 占满可用宽度；阅读模式按需创建手写层；打开已有资料复用内存中的预处理模板；大型内联 MathJax 在阅读器就绪后启动；滚动进度直接更新进度条；笔记草稿按动画帧合并渲染。这些优化不改变隔离模型、Dexie v4 数据结构或本地存储内容。
 
@@ -29,8 +29,8 @@ Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件�
 
 ## 许可证与隐私说明
 
-- **许可证状态**：本仓库当前未附带正式开源 `LICENSE` 文件，未授予第三方额外的开源使用许可。后续如确认开源协议将单独发布。
-- **第三方依赖**：Web 运行时依赖包括 React 19（MIT）、Dexie 4（Apache-2.0）、lucide-react（ISC）；开发工具与构建依赖主要为 MIT / Apache-2.0 / ISC / BSD 许可（`caniuse-lite` 为 CC-BY-4.0）。Android 依赖为 AndroidX Activity / WebKit 与 Kotlin Coroutines（Apache-2.0）。注：`android/app/build.gradle.kts` 打包时排除了 `META-INF/LICENSE*` 与 `META-INF/NOTICE*`。
+- **开源许可证**：StudyHTML 项目自有源码采用 [MIT License](LICENSE) 公开发布，版权归 `Copyright (c) 2026 Fzzywm` 所有。该授权仅覆盖本仓库中权利人有权授权的项目源码与文档，不扩展至用户私人教材、第三方课程资料、第三方版权资源、签名密钥或用户个人学习数据。
+- **第三方依赖**：Web 运行时依赖包括 React 19（MIT）、Dexie 4（Apache-2.0）、lucide-react（ISC）；开发工具与构建依赖共 218 个包（MIT: 193、Apache-2.0: 10、ISC: 9、BSD-2-Clause: 2、BSD-3-Clause: 2、CC-BY-4.0: 1 [`caniuse-lite`]、MIT-0: 1 [`@csstools/color-helpers`]）。Android 依赖为 AndroidX Activity / WebKit 与 Kotlin Coroutines（Apache-2.0）。第三方依赖均保留各自原有许可证及版权声明。注：`android/app/build.gradle.kts` 打包时排除了 `META-INF/LICENSE*` 与 `META-INF/NOTICE*`。
 - **隐私声明**：本仓库不包含任何私人教材、真实学习笔记、真实备份、真实诊断记录、个人截图、签名密钥或凭据。公开测试仅使用完全合成的 HTML 样本。
 
 ## 环境要求
@@ -61,14 +61,14 @@ npm run build
 
 ## Android Alpha
 
-当前交付目标为 `artifacts/android/StudyHTML-0.8.0-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.8.0-alpha`，version code 为 `4`。原 `StudyHTML-0.6.0-alpha.apk`、`StudyHTML-0.6.1-alpha.apk` 和 `StudyHTML-0.7.0-alpha.apk` 保留不覆盖。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
+当前交付目标为 `artifacts/android/StudyHTML-0.8.1-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.8.1-alpha`，version code 为 `5`。原 `StudyHTML-0.6.0-alpha.apk`、`StudyHTML-0.6.1-alpha.apk`、`StudyHTML-0.7.0-alpha.apk` 和 `StudyHTML-0.8.0-alpha.apk` 保留不覆盖。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
 
 以下命令用于 `0.8.0-alpha` 构建与校验。构建前必须提交全部源码和文档，使用原长期签名：
 
 ```powershell
-.\scripts\build-android.ps1 -VersionCode 4
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.8.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
-adb install -r .\artifacts\android\StudyHTML-0.8.0-alpha.apk
+.\scripts\build-android.ps1 -VersionCode 5
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.8.1-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
+adb install -r .\artifacts\android\StudyHTML-0.8.1-alpha.apk
 ```
 
 APK 与 PWA 可并存，但两者 IndexedDB 存储独立。从 PWA 迁移时，先在 Web/PWA 导出“备份 JSON”，再在 APK 中使用“恢复备份”。0.7.0-alpha 导出备份版本 2，并继续读取旧版版本 1；旧版会明确拒绝版本 2，不会静默丢失路由字段。备份保留原始 HTML、文档和 revision、锚点、正文矢量笔迹、独立笔记、复习状态、阅读进度和现有格式支持的设置。覆盖更新必须保持相同包名和签名，并提高 version code；不要通过卸载来绕过更新失败，否则会删除本地数据。
@@ -87,7 +87,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-两个大型教材专项浏览器测试需要使用者自行提供本地样本。默认路径为被忽略的 `local-test-data/medical-textbook.html`，也可通过 `STUDYHTML_TEST_TEXTBOOK` 指定其他本地路径。样本缺失时对应测试会失败，不能标记为通过；本仓库不提供该私人样本。
+两个大型教材专项浏览器测试需要使用者自行提供本地样本。默认路径为被忽略的 `local-test-data/medical-textbook.html`，也可通过 `STUDYHTML_TEST_TEXTBOOK` 指定其他本地路径。样本缺失时对应测试会按条件跳过并记录原因，不能标记为通过；本仓库不提供该私人样本。
 
 为已授权的提交范围生成审查包：
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 const workspace = process.cwd();
@@ -47,6 +48,7 @@ async function drawStroke(page: Page, selector: string) {
 }
 
 test('medical notebook keeps MathJax and all seven course demos interactive', async ({ page }) => {
+  test.skip(!existsSync(medicalFile), '缺少本地私人医学教材样本（STUDYHTML_TEST_TEXTBOOK 或 local-test-data/medical-textbook.html）');
   await importHtml(page, medicalFile, 'interactive');
   await expect(page.locator('.reader-notices')).toHaveCount(0);
   const frame = page.frameLocator('[data-testid="reader-frame"]');
@@ -381,7 +383,7 @@ test('landscape starts with side panels closed and toggles expand or collapse th
   const closedFrameBox = (await page.getByTestId('reader-frame').boundingBox())!;
   expect(closedStageBox.width).toBeCloseTo(workspaceWidth, 0);
   expect(closedFrameBox.width).toBeGreaterThan(1180);
-  expect(closedFrameBox.width).toBeCloseTo(closedStageBox.width - 24, 0);
+  expect(closedFrameBox.width).toBeCloseTo(closedStageBox.width - 16, 0);
 
   await page.getByTestId('toggle-toc').click();
   await expect(page.getByTestId('toc-panel')).toBeVisible();
@@ -443,7 +445,10 @@ test('finger touch stays scroll-only when touch drawing is off in write and smar
   await page.getByTestId('mode-write').click();
   const frame = page.frames().find((item) => item !== page.mainFrame());
   expect(frame).toBeTruthy();
-  await expect(page.getByRole('button', { name: '手指书写' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: '手指书写' })).toHaveCount(0);
+  await expect.poll(async () => frame!.evaluate(() =>
+    (window as unknown as { StudyHTMLRuntime: { getState: () => { settings: { touchDraw?: boolean } } } }).StudyHTMLRuntime.getState().settings.touchDraw,
+  )).toBe(false);
 
   const dispatchTouch = () => frame!.evaluate(() => {
     const target = document.querySelector('#paragraph')!;

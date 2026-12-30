@@ -319,7 +319,10 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
 
   diagnostics?.count('reader-react-render');
 
-  const unmatchedCount = initialStrokes.filter((stroke) => stroke.unmatched).length;
+  const unmatchedCount = useMemo(
+    () => initialStrokes.filter((stroke) => stroke.unmatched).length,
+    [initialStrokes],
+  );
   const activeHistory = surface === 'body' ? bodyHistory : noteHistory;
   const mainNotePageId = notePages.find((page) => page.anchorId === null)?.id || `${document.id}:main`;
   const outlineIds = useMemo(() => new Set(outline.map((item) => item.id)), [outline]);
@@ -1435,26 +1438,26 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     return handleNoteDeleteBatch([id], rollback);
   }
 
-  function handleSurfaceChange(next: AnnotationSurface) {
+  const handleSurfaceChange = useCallback((next: AnnotationSurface) => {
     setSurface(next);
     if (next === 'note') setNotesOpen(true);
-  }
+  }, []);
 
-  function handleUndo() {
+  const handleUndo = useCallback(() => {
     if (surface === 'body') {
       if (routingRef.current && !routeReadyRef.current) return;
       postToRuntime('UNDO');
     }
     else noteCanvasRef.current?.undo();
-  }
+  }, [postToRuntime, surface]);
 
-  function handleRedo() {
+  const handleRedo = useCallback(() => {
     if (surface === 'body') {
       if (routingRef.current && !routeReadyRef.current) return;
       postToRuntime('REDO');
     }
     else noteCanvasRef.current?.redo();
-  }
+  }, [postToRuntime, surface]);
 
   function currentSurfaceStrokeIds(target: PendingClear): string[] {
     if (target.surface === 'body') {
@@ -1671,6 +1674,57 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     '--toc-width': '248px',
   } as CSSProperties;
 
+  const toggleSidebarWithDiagnostics = useCallback((which: 'toc' | 'notes') => {
+    const startedAt = diagnostics?.isRecording() ? performance.now() : null;
+    if (which === 'toc') setTocOpen((open) => !open);
+    else setNotesOpen((open) => !open);
+    if (startedAt !== null && diagnostics) {
+      diagnostics.count(`sidebar-toggle-${which}`);
+      requestAnimationFrame(() => {
+        diagnostics.recordDuration('sidebar-toggle-to-layout', Math.max(0, performance.now() - startedAt));
+        requestAnimationFrame(() => {
+          diagnostics.recordDuration('sidebar-toggle-to-stable', Math.max(0, performance.now() - startedAt));
+        });
+      });
+    }
+  }, [diagnostics]);
+
+  const renderedTocList = useMemo(() => (
+    outline.length === 0 ? (
+      <p className="panel-empty">此文档没有可识别的标题。</p>
+    ) : (
+      visibleTocEntries.map(({ item, hasChildren }) => {
+        const collapsed = collapsedTocIds.has(item.id);
+        return (
+          <div key={item.id} className={`toc-entry level-${item.level}`}>
+            {hasChildren ? (
+              <button
+                type="button"
+                className={`toc-fold ${collapsed ? 'collapsed' : ''}`}
+                aria-label={`${collapsed ? '展开' : '折叠'} ${item.text}`}
+                aria-expanded={!collapsed}
+                title={`${collapsed ? '展开' : '折叠'}子目录`}
+                onClick={() => toggleTocItem(item.id)}
+              >
+                <ChevronRight size={14} />
+              </button>
+            ) : <span className="toc-fold-spacer" />}
+            <button
+              type="button"
+              className={`toc-item ${activeAnchor === item.id ? 'active' : ''}`}
+              onClick={() => navigateTo(item.id)}
+              title={item.text}
+              disabled={Boolean(routing && document.trust !== 'interactive')}
+            >
+              {item.text}
+            </button>
+          </div>
+        );
+      })
+    )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [activeAnchor, collapsedTocIds, document.trust, outline.length, routing, visibleTocEntries]);
+
   return (
     <div
       className={`reader-page ${settings.layout}`}
@@ -1682,17 +1736,20 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     >
       <header className="reader-header">
         <button type="button" className="icon-button back-button" aria-label="返回资料库" title="返回资料库" onClick={() => void handleBack()}>
-          <ArrowLeft size={20} />
+          <ArrowLeft size={18} />
         </button>
         <div className="reader-title-block">
-          <strong title={document.title}>{document.title}</strong>
-          <span>
-            {document.trust === 'interactive' ? <Zap size={13} /> : <ShieldCheck size={13} />}
-            {document.trust === 'interactive' ? '交互模式' : '安全模式'}
+          <span
+            className={`reader-trust-badge ${document.trust}`}
+            title={document.trust === 'interactive' ? '交互模式' : '安全模式'}
+            aria-label={document.trust === 'interactive' ? '交互模式' : '安全模式'}
+          >
+            {document.trust === 'interactive' ? <Zap size={12} /> : <ShieldCheck size={12} />}
           </span>
+          <strong title={document.title}>{document.title}</strong>
         </div>
         <label className="reader-document-switch" title="切换文档">
-          <ArrowLeftRight size={15} />
+          <ArrowLeftRight size={14} />
           <select
             aria-label="切换文档"
             data-testid="document-switch"
@@ -1705,7 +1762,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           </select>
         </label>
         <div className={`save-status ${saveStatus}`} data-testid="reader-status" role="status">
-          {saveStatus === 'saving' || saveStatus === 'loading' ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
+          {saveStatus === 'saving' || saveStatus === 'loading' ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />}
           {statusLabel(saveStatus)}
         </div>
         <div className="reader-header-actions">
@@ -1718,7 +1775,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
               data-testid="open-reader-diagnostics"
               onClick={onOpenDiagnostics}
             >
-              <Activity size={19} />
+              <Activity size={17} />
             </button>
           )}
           <button
@@ -1729,7 +1786,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             data-testid="open-review"
             onClick={() => onOpenReview(document.id)}
           >
-            <ListChecks size={16} />
+            <ListChecks size={15} />
             <span>复习</span>
           </button>
           <button
@@ -1738,7 +1795,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             onClick={() => onSettingsChange({ layout: settings.layout === 'fixed' ? 'adaptive' : 'fixed' })}
             title={settings.layout === 'fixed' ? '切换为自适应阅读' : '切换为固定排版'}
           >
-            {settings.layout === 'fixed' ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+            {settings.layout === 'fixed' ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
             <span>{settings.layout === 'fixed' ? '固定排版' : '自适应'}</span>
           </button>
           <button
@@ -1748,9 +1805,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             aria-expanded={tocOpen}
             title="章节目录"
             data-testid="toggle-toc"
-            onClick={() => setTocOpen((open) => !open)}
+            onClick={() => toggleSidebarWithDiagnostics('toc')}
           >
-            <PanelLeft size={19} />
+            <PanelLeft size={17} />
           </button>
           <button
             type="button"
@@ -1759,9 +1816,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             aria-expanded={notesOpen}
             title="笔记栏"
             data-testid="toggle-notes"
-            onClick={() => setNotesOpen((open) => !open)}
+            onClick={() => toggleSidebarWithDiagnostics('notes')}
           >
-            <PanelRight size={19} />
+            <PanelRight size={17} />
           </button>
         </div>
       </header>
@@ -1862,38 +1919,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             <span>{outline.length}</span>
           </div>
           <nav className="toc-list" aria-label="章节目录">
-            {outline.length === 0 ? (
-              <p className="panel-empty">此文档没有可识别的标题。</p>
-            ) : (
-              visibleTocEntries.map(({ item, hasChildren }) => {
-                const collapsed = collapsedTocIds.has(item.id);
-                return (
-                  <div key={item.id} className={`toc-entry level-${item.level}`}>
-                    {hasChildren ? (
-                      <button
-                        type="button"
-                        className={`toc-fold ${collapsed ? 'collapsed' : ''}`}
-                        aria-label={`${collapsed ? '展开' : '折叠'} ${item.text}`}
-                        aria-expanded={!collapsed}
-                        title={`${collapsed ? '展开' : '折叠'}子目录`}
-                        onClick={() => toggleTocItem(item.id)}
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    ) : <span className="toc-fold-spacer" />}
-                    <button
-                      type="button"
-                      className={`toc-item ${activeAnchor === item.id ? 'active' : ''}`}
-                      onClick={() => navigateTo(item.id)}
-                      title={item.text}
-                      disabled={Boolean(routing && document.trust !== 'interactive')}
-                    >
-                      {item.text}
-                    </button>
-                  </div>
-                );
-              })
-            )}
+            {renderedTocList}
           </nav>
           <div className="reading-progress">
             <div><span>阅读位置</span><strong ref={progressValueRef}>{Math.round(progressRatioRef.current * 100)}%</strong></div>

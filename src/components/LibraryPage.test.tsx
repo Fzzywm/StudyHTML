@@ -66,7 +66,7 @@ describe('LibraryPage', () => {
   it('shows the release version on the initial page', () => {
     renderLibrary([]);
 
-    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.8.0-alpha');
+    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.8.1-alpha');
   });
 
   it('opens diagnostics only through the explicit entry', () => {
@@ -100,13 +100,42 @@ describe('LibraryPage', () => {
     expect(screen.getByRole('dialog', { name: '阅读器设置' })).toBeInTheDocument();
     const tocSwitch = screen.getByTestId('setting-default-show-toc');
     const notesSwitch = screen.getByTestId('setting-default-show-notes');
+    const touchDrawSwitch = screen.getByTestId('setting-touch-draw');
     expect(tocSwitch).not.toBeChecked();
     expect(notesSwitch).not.toBeChecked();
+    expect(touchDrawSwitch).not.toBeChecked();
 
     fireEvent.click(tocSwitch);
     expect(onSettingsChange).toHaveBeenCalledWith({ defaultShowToc: true });
     fireEvent.click(notesSwitch);
     expect(onSettingsChange).toHaveBeenCalledWith({ defaultShowNotes: true });
+    fireEvent.click(touchDrawSwitch);
+    expect(onSettingsChange).toHaveBeenCalledWith({ touchDraw: true });
+  });
+
+  it('reflects existing saved touchDraw preference in global settings', () => {
+    const onSettingsChange = vi.fn();
+    renderLibrary([], {
+      settings: {
+        mode: 'write',
+        tool: 'pen',
+        color: '#b03a2e',
+        size: 3,
+        eraserSize: 32,
+        touchDraw: true,
+        notesWidth: 360,
+        showToc: true,
+        showNotes: true,
+        layout: 'fixed',
+      },
+      onSettingsChange,
+    });
+
+    fireEvent.click(screen.getByTestId('open-settings'));
+    const touchDrawSwitch = screen.getByTestId('setting-touch-draw');
+    expect(touchDrawSwitch).toBeChecked();
+    fireEvent.click(touchDrawSwitch);
+    expect(onSettingsChange).toHaveBeenCalledWith({ touchDraw: false });
   });
 
   it('uses platform file requests instead of hidden Web inputs when provided', () => {

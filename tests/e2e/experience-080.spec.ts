@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { countRedStrokePixels, decodePng } from './png-pixels';
 
 const workspace = process.cwd();
 const occlusionFixture = path.join(workspace, 'tests/fixtures/occlusion-writing.html');
@@ -85,9 +86,21 @@ test('P0: opaque fixed and sticky headers clip scrolled body strokes without del
 
   const beforeScrollPoints = (await getRuntimeState(page)).strokes[0].points.length;
 
-  // Verify the stroke-content group gets an occluder clip-path covering the fixed/sticky headers.
-  await expect.poll(async () => frame.locator('.studyhtml-stroke-content').getAttribute('clip-path'))
-    .toBe('url(#studyhtml-occluder-clip)');
+  // Verify red stroke pixels are genuinely visible before scrolling under headers.
+  const preScrollPng = decodePng(await page.screenshot({
+    clip: {
+      x: Math.max(0, paraBox!.x + 10),
+      y: Math.max(0, paraBox!.y + 5),
+      width: Math.max(40, paraBox!.width - 20),
+      height: Math.max(30, paraBox!.height - 10),
+    },
+  }));
+  expect(countRedStrokePixels(preScrollPng)).toBeGreaterThan(20);
+
+  // Compositor stacking order places the stroke overlay strictly below fixed (100) and sticky (80) headers.
+  const overlayZ = await frame.locator('.studyhtml-stroke-layer').evaluate((el) => Number((el as HTMLElement).style.zIndex));
+  expect(overlayZ).toBeGreaterThanOrEqual(2);
+  expect(overlayZ).toBeLessThan(80);
 
   // Scroll the paragraph behind the fixed/sticky headers.
   const scrollTargetY = await frame.locator('#para-normal').evaluate((el) => {
@@ -97,56 +110,56 @@ test('P0: opaque fixed and sticky headers clip scrolled body strokes without del
   await frame.locator('body').evaluate((_body, y) => window.scrollTo(0, y), scrollTargetY);
   await page.waitForTimeout(200);
 
-  // Confirm clip-path path data includes an inner cutout hole for the active headers.
-  const clipPathD = await frame.locator('#studyhtml-occluder-clip path').getAttribute('d');
-  expect(clipPathD).toBeTruthy();
-  expect((clipPathD!.match(/M/g) || []).length).toBeGreaterThanOrEqual(2);
-
-  // Visual sanity check: confirm header pixels remain blue (no red stroke bleed-through)
-  // and clip-path covers the header band.
+  // True pixel-level assertion: opaque fixed header has ZERO red stroke bleed-through.
   const headerBox = await frame.locator('#fixed-header').boundingBox();
   expect(headerBox).not.toBeNull();
-  const headerPng = await page.screenshot({
+  const headerPng = decodePng(await page.screenshot({
     clip: {
       x: headerBox!.x + 40,
       y: headerBox!.y + 10,
-      width: Math.max(40, headerBox!.width - 180),
+      width: Math.max(40, headerBox!.width - 240),
       height: Math.max(20, headerBox!.height - 20),
     },
-  });
-  expect(headerPng.byteLength).toBeGreaterThan(0);
-  const clipContainsHeader = await frame.locator('body').evaluate(() => {
-    const header = document.getElementById('fixed-header');
-    const pathEl = document.querySelector('#studyhtml-occluder-clip path');
-    const d = pathEl?.getAttribute('d') || '';
-    const subpaths = d.split('M').filter(Boolean);
-    return Boolean(header && subpaths.length >= 2);
-  });
-  expect(clipContainsHeader).toBe(true);
+  }));
+  expect(countRedStrokePixels(headerPng)).toBe(0);
 
-  // Also test the semi-transparent header mask path dynamically in-page.
+  // Also test the semi-transparent header case (compositor blends rgba(26, 77, 143, 0.75) naturally — zero pure-red bleed).
   await frame.locator('#fixed-header').evaluate((el) => {
     (el as HTMLElement).style.background = 'rgba(26, 77, 143, 0.75)';
   });
-  await frame.locator('body').evaluate((_body, y) => window.scrollTo(0, y + 1), scrollTargetY);
-  await expect.poll(async () => frame.locator('.studyhtml-stroke-content').getAttribute('mask'))
-    .toBe('url(#studyhtml-occluder-mask)');
+  await page.waitForTimeout(100);
+  const semiPng = decodePng(await page.screenshot({
+    clip: {
+      x: headerBox!.x + 40,
+      y: headerBox!.y + 10,
+      width: Math.max(40, headerBox!.width - 240),
+      height: Math.max(20, headerBox!.height - 20),
+    },
+  }));
+  expect(countRedStrokePixels(semiPng)).toBe(0);
   await frame.locator('#fixed-header').evaluate((el) => {
     (el as HTMLElement).style.background = '#1a4d8f';
   });
-  await frame.locator('body').evaluate((_body, y) => window.scrollTo(0, y), scrollTargetY);
-  await expect.poll(async () => frame.locator('.studyhtml-stroke-content').getAttribute('clip-path'))
-    .toBe('url(#studyhtml-occluder-clip)');
+  await page.waitForTimeout(100);
 
   // Verify data was not modified or truncated.
   const midScrollState = await getRuntimeState(page);
   expect(midScrollState.strokes).toHaveLength(1);
   expect(midScrollState.strokes[0].points).toHaveLength(beforeScrollPoints);
 
-  // Scroll back to top and confirm stroke is still intact and visible.
+  // Scroll back to top and confirm stroke is still intact and visibly red.
   await frame.locator('body').evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(200);
   await expect(frame.locator('.studyhtml-stroke-layer [data-stroke-id]')).toHaveCount(1);
+  const restoredPng = decodePng(await page.screenshot({
+    clip: {
+      x: Math.max(0, paraBox!.x + 10),
+      y: Math.max(0, paraBox!.y + 5),
+      width: Math.max(40, paraBox!.width - 20),
+      height: Math.max(30, paraBox!.height - 10),
+    },
+  }));
+  expect(countRedStrokePixels(restoredPng)).toBeGreaterThan(20);
   const afterScrollState = await getRuntimeState(page);
   expect(afterScrollState.strokes[0].points).toHaveLength(beforeScrollPoints);
 

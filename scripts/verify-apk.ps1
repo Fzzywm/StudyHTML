@@ -5,8 +5,8 @@ param(
     [string]$MetadataPath,
     [Parameter(Mandatory = $true)]
     [string]$ExpectedCertificateSha256,
-    [string]$ExpectedVersionName = '0.8.0-alpha',
-    [int]$ExpectedVersionCode = 4
+    [string]$ExpectedVersionName = '0.8.1-alpha',
+    [int]$ExpectedVersionCode = 5
 )
 
 $ErrorActionPreference = 'Stop'

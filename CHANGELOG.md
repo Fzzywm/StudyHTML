@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.8.1-alpha
+
+### Fixed
+
+- Fixed fast-scrolling body stroke bleed-through over fixed/sticky headers by computing a safe CSS `z-index` for the SVG stroke layer strictly below higher-stacking occluders and above writable content, so the browser compositor clips/blends strokes with zero JS scroll lag. Ambiguous or conflicting stacking orders continue to use the vector SVG fallback.
+- Fixed overlapping opaque occluders (ChatGPT review finding #1) by decomposing opaque rectangles into pairwise-disjoint rectangles via coordinate-compression vertical-strip sweep before emitting `clipPath` holes, eliminating `evenodd` parity inversions.
+- Fixed opaque + semi-transparent mixed occluders (ChatGPT review finding #2) by switching `<mask>` to `color-interpolation="sRGB"` with pure black (`#000000`) rectangles using `fill-opacity`, guaranteeing order-independent multiplicative attenuation where opaque occlusion cannot be undone by later semi-transparent layers.
+- Fixed the straight-line toggle button appearing stuck active on touch devices after toggling off (caused by sticky `:hover` sharing the same styling as `.active` and higher specificity `:hover:not(:disabled)` overriding `.active`). Scoped hover styles to `@media (hover: hover) and (pointer: fine)` with `:not(.active)` and added distinct `.icon-button.straight-line-toggle.active` and `data-straight-line` states.
+
+### Changed
+
+- Compacted the reader header and handwriting toolbar (desktop `115px → 75px`, `-34.8%`; coarse-pointer `128px → 94px`, `-26.6%` while preserving all `44×44px` touch targets; fixed-mode document scroll padding `12px → 4px` top/bottom). Inlined the trust badge icon with the single-line title and hid secondary button labels on narrow viewports (`<= 900px`).
+- Migrated the low-frequency `允许手指书写` (`touchDraw`) toggle from the reading toolbar to the global Reader Settings dialog, defaulting to `false` for new users while preserving existing saved preferences and JSON v1/v2 backup compatibility. Changes apply immediately without restarting.
+- Officially adopted the MIT License (`LICENSE`, `Copyright (c) 2026 Fzzywm`) for StudyHTML's own source code and documentation; third-party dependencies retain their original licenses and private/non-relicenseable assets are excluded.
+
+### Improved
+
+- Optimized left/right sidebar toggle responsiveness: memoized `HandwritingToolbar` and the TOC list JSX, memoized `unmatchedCount`, added `contain: layout style paint` on workspace panels, shortened mobile drawer transform transition (`180ms → 140ms`), guarded `updateOverlayViewBox()` against self-triggered `ResizeObserver` loops and routine stroke-commit `display: none` double-reflows, coalesced `window.resize` with `ResizeObserver`, and batched SVG stroke DOM appends via `DocumentFragment` (`overlayMut`: `23 → 4` per toggle on 20 strokes).
+- Added lightweight default-off diagnostics markers for sidebar toggles (`sidebar-toggle-toc`, `sidebar-toggle-notes`, `sidebar-toggle-to-layout`, `sidebar-toggle-to-stable`).
+
+### Tests
+
+- Replaced weak screenshot `byteLength > 0` checks with real PNG pixel decoding assertions (`tests/e2e/png-pixels.ts`) covering visible red strokes, zero bleed-through on opaque fixed/sticky headers, overlapping opaque cutouts, opaque + semi-transparent mixed masks, active draft strokes, rapid scroll sequences, and routed-mode occlusion.
+- Added `src/components/HandwritingToolbar.test.tsx`, global `touchDraw` tests in `src/components/LibraryPage.test.tsx`, occlusion/stacking unit tests in `src/runtime/reader-runtime.test.ts`, and `tests/e2e/maintenance-081.spec.ts`.
+- Conditionally skipped the two private-textbook E2E tests when `local-test-data/medical-textbook.html` is absent, with explicit skip reasons.
+
+### Compatibility
+
+- Kept Dexie v4 and all nine tables, backup v2 (with v1 reading), application ID `com.studyhtml.app`, fixed local origin, sandbox/CSP, offline policy, and long-term signing certificate. Version code increases from `4` to `5`.
+
 ## 0.8.0-alpha
 
 ### Fixed

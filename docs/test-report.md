@@ -1,5 +1,29 @@
 # StudyHTML Test Report
 
+## Maintenance And Compact UI 0.8.1-alpha (2026-12-30)
+
+- Scope: fast-scrolling stroke bleed-through mitigation via compositor-synced stacking order (`z-index`), ChatGPT independent-review occlusion algorithm fixes (disjoint vertical-strip union for overlapping opaque `clipPath` holes + order-independent sRGB black `fill-opacity` `<mask>`), straight-line toggle sticky-hover/specificity fix, compact reader header and handwriting toolbar, `允许手指书写` (`touchDraw`) migration to global settings, sidebar toggle performance optimization, MIT License adoption (`LICENSE`, `Copyright (c) 2026 Fzzywm`), and real PNG pixel-level E2E occlusion assertions. Dexie remains v4 with nine tables, backup remains v2 (reading v1), package `com.studyhtml.app`, origin, sandbox, CSP, native bridge, permissions, and long-term signing certificate are unchanged; version code increases from `4` to `5`.
+
+| Suite | Result |
+| --- | --- |
+| TypeScript | `npm.cmd run typecheck` passed |
+| Vitest | 341/341 passed in 30 files |
+| Review-script tests | 10/10 passed |
+| Production build | Passed (`dist/assets/index-D5VeOu0a.js` 673.05 kB; existing chunk warning retained) |
+| Playwright E2E (final full run) | 167 passed, 5 skipped (1 intentional desktop coarse-pointer skip + 4 conditional skips for excluded private `local-test-data/medical-textbook.html`), 0 failed across desktop Chromium and tablet portrait |
+| Android Kotlin unit tests | 29/29 passed in 8 files (`testDebugUnitTest` BUILD SUCCESSFUL, 24 Gradle tasks) |
+| Diff check | `git diff --check` passed |
+
+- Compact reader chrome measurement (`tests/fixtures/occlusion-writing.html`, no notice banner):
+  - Desktop `1280×800`: APP chrome `115px` (`60 + 55`) → `75px` (`38 + 37`), `-40px` (`-34.8%`); `frameH` `661px` → `717px` (`+56px`); effective reading area `693,061` → `768,259 px²` (`+10.9%`).
+  - MatePad landscape `1180×760` (`pointer: coarse`, 44×44px touch targets preserved): APP chrome `128px` (`61 + 67`) → `94px` (`45 + 49`), `-34px` (`-26.6%`); `frameH` `608px` → `658px` (`+50px`).
+  - Narrow `640×900` / portrait `820×1180`: `75px` desktop (`-34.2%`–`-34.8%`), zero horizontal overflow.
+- Sidebar toggle measurement (`tests/fixtures/large-continuous.html`, 20 body strokes):
+  - Desktop `1280×800`: `overlayMut` `23` → `4` per toggle (`-82.6%`); `toc-open` `lastChangeMs` `63.0 ms` → `42.6 ms`; `maxFrameMs` `16.8 ms`, `longTasks` `0`.
+  - Tablet portrait `820×1180` drawers: `widthSteps` `0`, `overlayMut` `0`, `maxFrameMs` `16.8 ms`.
+- Real MatePad physical verification of `0.8.1-alpha` has NOT been executed yet (see `docs/maintenance-0.8.1-matepad-checklist.md`). Chromium pixel/scroll tests do NOT replace HarmonyOS WebView inertial-fling acceptance.
+- Final signed APK metadata, build identity, and review ZIP verification hash are recorded in the separate closeout documentation commit after building.
+
 ## Experience Optimization 0.8.0-alpha (2026-12-30)
 
 - Scope: fixed/sticky header occlusion clipping (`clipPath` / `mask`), special-region body handwriting & anchor resolution hardening, lightweight handwriting rejection diagnostics, continuous & routed TOC navigation optimization, independent straight-line mode for pen & highlighter (body + `NoteCanvas`), global reader sidebar defaults (`defaultShowToc` / `defaultShowNotes`, both default `false`), and `AGENTS.md` default GitHub maintenance rules. Dexie remains v4 with nine tables, backup remains v2 (reading v1), package `com.studyhtml.app`, origin, sandbox, CSP, native bridge, permissions, and long-term signing certificate are unchanged; version code increases from `3` to `4`.

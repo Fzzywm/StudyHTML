@@ -344,7 +344,7 @@ test('LAN HTTP remains usable when Service Worker is unavailable', async ({ page
   await page.goto(`http://${address}:4173/`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   expect(await page.evaluate(() => 'serviceWorker' in navigator)).toBe(false);
-  await expect(page.getByTestId('app-version')).toHaveText('版本 0.8.0-alpha');
+  await expect(page.getByTestId('app-version')).toHaveText('版本 0.8.1-alpha');
   await expect(page.getByTestId('pwa-notice')).toContainText('离线缓存不可用');
 
   await page.getByTestId('file-input').setInputFiles({

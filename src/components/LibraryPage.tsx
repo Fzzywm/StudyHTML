@@ -716,8 +716,21 @@ export function LibraryPage({
             </button>
             <div className="dialog-icon"><Settings size={24} /></div>
             <h2 id="settings-title">阅读器设置</h2>
-            <p className="dialog-file-name">以下设置仅影响新进入教材时的初始侧栏状态；阅读会话内手动展开或收起不会修改全局默认设置。</p>
+            <p className="dialog-file-name">以下设置会自动保存并同步至本地阅读器。侧栏默认设置仅影响新进入教材时的初始状态，不会覆盖阅读会话内的手动展开或收起。</p>
             <div className="settings-list">
+              <label className="settings-toggle-row">
+                <span className="settings-toggle-text">
+                  <strong>允许手指书写</strong>
+                  <small>开启后，可使用手指进行手写批注；关闭后，手指主要用于页面滚动及触控操作。</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  data-testid="setting-touch-draw"
+                  checked={Boolean(settings?.touchDraw)}
+                  onChange={(event) => onSettingsChange({ touchDraw: event.target.checked })}
+                />
+              </label>
               <label className="settings-toggle-row">
                 <span className="settings-toggle-text">
                   <strong>打开教材时默认展开左侧章节目录</strong>

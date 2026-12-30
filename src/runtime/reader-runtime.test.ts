@@ -1200,4 +1200,184 @@ describe('reader runtime routed navigation', () => {
     expect(nearScroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
     expect(farScroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
+
+  it('decomposes overlapping, nested, adjacent, and clipped opaque occluders into disjoint clipPath holes', async () => {
+    const runtime = await startRuntime({
+      contentHtml: `
+        <style>
+          .occ { position: fixed; left: 0; top: 0; background: #1a4d8f; }
+          main { width: 400px; height: 600px; }
+        </style>
+        <div id="occ-a" class="occ" data-studyhtml-occluder="opaque"></div>
+        <div id="occ-b" class="occ" data-studyhtml-occluder="opaque"></div>
+        <div id="occ-c" class="occ" data-studyhtml-occluder="opaque"></div>
+        <div id="occ-d" class="occ" data-studyhtml-occluder="opaque"></div>
+        <main><p id="p1">Text</p></main>
+      `,
+    });
+    const doc = runtime.dom.window.document;
+    const main = doc.querySelector('main')!;
+    const setRect = (el: Element, left: number, top: number, right: number, bottom: number) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) };
+      el.getBoundingClientRect = () => rect as DOMRect;
+    };
+    setRect(main, 0, 0, 400, 600);
+    Object.defineProperty(main, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(main, 'scrollHeight', { value: 600, configurable: true });
+    // Partially overlapping (A & B), nested inside A (C), adjacent to B (D), and A partially outside overlay left/top.
+    setRect(doc.getElementById('occ-a')!, -20, -10, 200, 80);
+    setRect(doc.getElementById('occ-b')!, 120, 40, 300, 120);
+    setRect(doc.getElementById('occ-c')!, 20, 10, 80, 50);
+    setRect(doc.getElementById('occ-d')!, 300, 40, 450, 120);
+
+    runtime.send('SET_MODE', { mode: 'write' });
+    runtime.dom.window.dispatchEvent(new runtime.dom.window.Event('resize'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const pathD = doc.querySelector('#studyhtml-occluder-clip path')?.getAttribute('d') || '';
+    const subpaths = [...pathD.matchAll(/M(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)H(-?\d+(?:\.\d+)?)V(-?\d+(?:\.\d+)?)H-?\d+(?:\.\d+)?Z/g)]
+      .map((match) => ({
+        left: Number(match[1]),
+        top: Number(match[2]),
+        right: Number(match[3]),
+        bottom: Number(match[4]),
+      }));
+    // First subpath is outer frame; remaining are hole rectangles.
+    expect(subpaths.length).toBeGreaterThanOrEqual(2);
+    const holes = subpaths.slice(1);
+    // Holes must be pairwise disjoint (strictly non-overlapping area).
+    for (let i = 0; i < holes.length; i += 1) {
+      for (let j = i + 1; j < holes.length; j += 1) {
+        const overlapX = Math.min(holes[i].right, holes[j].right) - Math.max(holes[i].left, holes[j].left);
+        const overlapY = Math.min(holes[i].bottom, holes[j].bottom) - Math.max(holes[i].top, holes[j].top);
+        expect(overlapX > 0.01 && overlapY > 0.01, `holes ${i} and ${j} overlap`).toBe(false);
+      }
+    }
+    // Check sample points inside every occluded union region are covered by exactly 1 hole.
+    const countCovering = (x: number, y: number) =>
+      holes.filter((h) => x > h.left && x < h.right && y > h.top && y < h.bottom).length;
+    expect(countCovering(50, 30)).toBe(1);   // inside A and nested C
+    expect(countCovering(150, 60)).toBe(1);  // overlap of A and B
+    expect(countCovering(250, 100)).toBe(1); // inside B only
+    expect(countCovering(350, 100)).toBe(1); // inside D (clipped to 400)
+    expect(countCovering(350, 200)).toBe(0); // visible content outside all occluders
+  });
+
+  it('uses order-independent black fill-opacity mask rects when opaque and semi-transparent occluders mix', async () => {
+    const runtime = await startRuntime({
+      contentHtml: `
+        <style>
+          .occ { position: fixed; left: 0; top: 0; }
+          main { width: 400px; height: 600px; }
+        </style>
+        <div id="occ-opaque" class="occ" style="background: #1a4d8f;" data-studyhtml-occluder="opaque"></div>
+        <div id="occ-semi" class="occ" style="background: rgba(26, 77, 143, 0.5);" data-studyhtml-occluder="0.5"></div>
+        <main><p id="p1">Text</p></main>
+      `,
+    });
+    const doc = runtime.dom.window.document;
+    const main = doc.querySelector('main')!;
+    const setRect = (el: Element, left: number, top: number, right: number, bottom: number) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) };
+      el.getBoundingClientRect = () => rect as DOMRect;
+    };
+    setRect(main, 0, 0, 400, 600);
+    Object.defineProperty(main, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(main, 'scrollHeight', { value: 600, configurable: true });
+    setRect(doc.getElementById('occ-opaque')!, 0, 0, 300, 60);
+    setRect(doc.getElementById('occ-semi')!, 0, 30, 300, 110);
+
+    runtime.send('SET_MODE', { mode: 'write' });
+    runtime.dom.window.dispatchEvent(new runtime.dom.window.Event('resize'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const mask = doc.querySelector('#studyhtml-occluder-mask')!;
+    expect(doc.querySelector('.studyhtml-stroke-content')?.getAttribute('mask')).toBe('url(#studyhtml-occluder-mask)');
+    expect(mask.getAttribute('color-interpolation')).toBe('sRGB');
+    const rects = [...mask.querySelectorAll('rect')];
+    expect(rects.length).toBe(3); // base white + opaque black + semi black
+    // Base is pure white.
+    expect(rects[0].getAttribute('fill')).toBe('#ffffff');
+    // Both occluders MUST use pure black with fill-opacity so later semi-transparent never overwrites opaque.
+    expect(rects[1].getAttribute('fill')).toBe('#000000');
+    expect(Number(rects[1].getAttribute('fill-opacity'))).toBeCloseTo(1, 2);
+    expect(rects[2].getAttribute('fill')).toBe('#000000');
+    expect(Number(rects[2].getAttribute('fill-opacity'))).toBeCloseTo(0.5, 2);
+  });
+
+  it('places stroke overlay z-index strictly below higher fixed/sticky headers for compositor-synced occlusion', async () => {
+    const runtime = await startRuntime({
+      contentHtml: `
+        <style>
+          #fixed-hdr { position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 100; background: #1a4d8f; }
+          #sticky-hdr { position: sticky; top: 56px; height: 40px; z-index: 80; background: #ffffff; }
+          .card { position: relative; z-index: 2; }
+          main { width: 400px; height: 600px; }
+        </style>
+        <header id="fixed-hdr">Header</header>
+        <main>
+          <div id="sticky-hdr">Sticky</div>
+          <div class="card"><p id="p1">Text</p></div>
+        </main>
+      `,
+    });
+    const doc = runtime.dom.window.document;
+    const main = doc.querySelector('main')!;
+    const setRect = (el: Element, left: number, top: number, right: number, bottom: number) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) };
+      el.getBoundingClientRect = () => rect as DOMRect;
+    };
+    setRect(main, 0, 0, 400, 600);
+    Object.defineProperty(main, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(main, 'scrollHeight', { value: 600, configurable: true });
+    setRect(doc.getElementById('fixed-hdr')!, 0, 0, 400, 56);
+    setRect(doc.getElementById('sticky-hdr')!, 0, 56, 400, 96);
+
+    runtime.send('SET_MODE', { mode: 'write' });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const overlay = doc.querySelector('.studyhtml-stroke-layer') as HTMLElement;
+    expect(overlay).toBeTruthy();
+    const overlayZ = Number(overlay.style.zIndex);
+    // Must be strictly above .card (z-index: 2) and strictly below #sticky-hdr (80) and #fixed-hdr (100).
+    expect(overlayZ).toBeGreaterThanOrEqual(2);
+    expect(overlayZ).toBeLessThan(80);
+    // Because compositor stacks both headers strictly above overlay, no redundant SVG clip-path or mask is needed.
+    const contentGroup = doc.querySelector('.studyhtml-stroke-content')!;
+    expect(contentGroup.getAttribute('clip-path')).toBeNull();
+    expect(contentGroup.getAttribute('mask')).toBeNull();
+  });
+
+  it('falls back to SVG clip-path when writable content has z-index higher than an occluder', async () => {
+    const runtime = await startRuntime({
+      contentHtml: `
+        <style>
+          #fixed-hdr { position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 10; background: #1a4d8f; }
+          .card { position: relative; z-index: 50; }
+          main { width: 400px; height: 600px; }
+        </style>
+        <header id="fixed-hdr">Header</header>
+        <main>
+          <div class="card"><p id="p1">Text</p></div>
+        </main>
+      `,
+    });
+    const doc = runtime.dom.window.document;
+    const main = doc.querySelector('main')!;
+    const setRect = (el: Element, left: number, top: number, right: number, bottom: number) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) };
+      el.getBoundingClientRect = () => rect as DOMRect;
+    };
+    setRect(main, 0, 0, 400, 600);
+    Object.defineProperty(main, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(main, 'scrollHeight', { value: 600, configurable: true });
+    setRect(doc.getElementById('fixed-hdr')!, 0, 0, 400, 56);
+
+    runtime.send('SET_MODE', { mode: 'write' });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const overlay = doc.querySelector('.studyhtml-stroke-layer') as HTMLElement;
+    expect(Number(overlay.style.zIndex)).toBe(2147483647);
+    expect(doc.querySelector('.studyhtml-stroke-content')?.getAttribute('clip-path')).toBe('url(#studyhtml-occluder-clip)');
+  });
 });

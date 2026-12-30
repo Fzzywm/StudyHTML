@@ -13,7 +13,7 @@
   var sessionId = bootstrap.sessionId;
   var documentId = bootstrap.documentId;
   var revisionId = bootstrap.revisionId;
-  var runtimeVersion = '0.8.0-alpha-runtime-1';
+  var runtimeVersion = '0.8.1-alpha-runtime-1';
   window.parent.postMessage({
     v: 1,
     type: 'STUDYHTML_HELLO',
@@ -50,6 +50,9 @@
   var lastOcclusionSignature = '';
   var overlayWidth = 0;
   var overlayHeight = 0;
+  var overlayZIndex = 2147483647;
+  var ignoreResizeCount = 0;
+  var lastResizeRenderAt = 0;
   var draftGroup = null;
   var resizeObserver = null;
   var inputLayer = null;
@@ -512,6 +515,7 @@
       overlayMask = document.createElementNS(SVG_NS, 'mask');
       overlayMask.setAttribute('id', 'studyhtml-occluder-mask');
       overlayMask.setAttribute('maskUnits', 'userSpaceOnUse');
+      overlayMask.setAttribute('color-interpolation', 'sRGB');
       overlayDefs.appendChild(overlayClipPath);
       overlayDefs.appendChild(overlayMask);
       overlay.appendChild(overlayDefs);
@@ -534,14 +538,15 @@
     overlay.style.position = 'absolute';
     overlay.style.left = '0';
     overlay.style.top = '0';
-    overlay.style.zIndex = '2147483647';
+    overlay.style.zIndex = String(overlayZIndex);
     overlay.style.overflow = 'visible';
     ensureOverlayStructure();
     content.appendChild(overlay);
     overlayWidth = 0;
     overlayHeight = 0;
     lastOcclusionSignature = '';
-    if (!updateOverlayViewBox()) updateOverlayOcclusion();
+    refreshOverlayZIndex();
+    if (!updateOverlayViewBox(true)) updateOverlayOcclusion();
   }
 
   function parseCssColorAlpha(value) {
@@ -625,6 +630,246 @@
       element.classList.contains('studyhtml-legacy-layer');
   }
 
+  function parseStackingZIndex(style) {
+    if (!style) return null;
+    if (style.zIndex && style.zIndex !== 'auto') {
+      var parsed = parseInt(style.zIndex, 10);
+      if (isFinite(parsed)) return parsed;
+    }
+    return null;
+  }
+
+  function createsStackingContext(element, style) {
+    if (!element || element === overlay || !style) return false;
+    if (element === document.documentElement) return true;
+    var opacity = parseFloat(style.opacity);
+    if (isFinite(opacity) && opacity < 1) return true;
+    if (style.transform && style.transform !== 'none') return true;
+    if (style.filter && style.filter !== 'none') return true;
+    if (style.perspective && style.perspective !== 'none') return true;
+    if (style.clipPath && style.clipPath !== 'none') return true;
+    if (style.isolation === 'isolate') return true;
+    if (style.mixBlendMode && style.mixBlendMode !== 'normal') return true;
+    if (style.position === 'fixed' || style.position === 'sticky') return true;
+    if (style.position && style.position !== 'static' && parseStackingZIndex(style) !== null) return true;
+    if (style.willChange && /(?:transform|opacity|filter|clip-path|perspective)/.test(style.willChange)) return true;
+    if (style.contain && /(?:layout|paint|strict|content)/.test(style.contain)) return true;
+    return false;
+  }
+
+  function getStackingChain(element) {
+    var chain = [];
+    var current = element;
+    while (current && current.nodeType === 1) {
+      var style = getComputedStyle(current);
+      if (current === overlay) {
+        chain.push({ element: current, zIndex: overlayZIndex });
+      } else if (createsStackingContext(current, style)) {
+        var z = parseStackingZIndex(style);
+        chain.push({ element: current, zIndex: z === null ? 0 : z, isAuto: z === null });
+      }
+      current = current.parentElement;
+    }
+    chain.reverse();
+    return chain;
+  }
+
+  // Returns 1 if element `a` is guaranteed strictly above `b` by CSS z-index,
+  // -1 if strictly below, or 0 if ambiguous (e.g. equal z-index or auto).
+  function compareStrictStackingOrder(a, b) {
+    if (!a || !b || a === b) return 0;
+    var chainA = getStackingChain(a);
+    var chainB = getStackingChain(b);
+    var i = 0;
+    while (i < chainA.length && i < chainB.length && chainA[i].element === chainB[i].element) {
+      i += 1;
+    }
+    var entryA = chainA[i];
+    var entryB = chainB[i];
+    if (!entryA && !entryB) return 0;
+    // If one element has no stacking entry above the common ancestor, its effective z is 0 (auto).
+    var zA = entryA ? (entryA.isAuto ? 0 : entryA.zIndex) : 0;
+    var zB = entryB ? (entryB.isAuto ? 0 : entryB.zIndex) : 0;
+    if (entryA && entryB) {
+      if (entryA.isAuto && entryB.isAuto) return 0;
+      if (zA > zB) return 1;
+      if (zA < zB) return -1;
+      return 0;
+    }
+    if (entryA && !entryA.isAuto) {
+      if (zA > 0) return 1;
+      if (zA < 0) return -1;
+    }
+    if (entryB && !entryB.isAuto) {
+      if (zB > 0) return -1;
+      if (zB < 0) return 1;
+    }
+    return 0;
+  }
+
+  function findMaxContentZIndex(root, parentContext) {
+    var maxZ = 0;
+    if (!root) return maxZ;
+    function walk(node) {
+      var children = node.children;
+      if (!children) return;
+      for (var i = 0; i < children.length; i += 1) {
+        var child = children[i];
+        if (child === overlay || isStudyHtmlInternalElement(child)) continue;
+        if (occluderCandidates.indexOf(child) >= 0) continue;
+        var style = getComputedStyle(child);
+        if (style.display === 'none') continue;
+        if (createsStackingContext(child, style)) {
+          var z = parseStackingZIndex(style);
+          if (z !== null && z > maxZ) maxZ = z;
+          // Children inside a stacking context cannot escape its z-index.
+          continue;
+        }
+        walk(child);
+      }
+    }
+    if (parentContext && parentContext === root) {
+      walk(root);
+    } else {
+      walk(root);
+    }
+    return maxZ;
+  }
+
+  function computeOverlayZIndex() {
+    var DEFAULT_TOP = 2147483647;
+    if (!content || !occluderCandidates.length) return DEFAULT_TOP;
+    // Find nearest stacking context ancestor of `content` (excluding content itself).
+    var parentContext = null;
+    var cursor = content.parentElement;
+    while (cursor && cursor !== document.documentElement) {
+      if (createsStackingContext(cursor, getComputedStyle(cursor))) {
+        parentContext = cursor;
+        break;
+      }
+      cursor = cursor.parentElement;
+    }
+    var contentCreatesContext = createsStackingContext(content, getComputedStyle(content));
+    var minOccluderZ = Infinity;
+    for (var i = 0; i < occluderCandidates.length; i += 1) {
+      var el = occluderCandidates[i];
+      if (!el || !el.isConnected) continue;
+      var style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (style.position !== 'fixed' && style.position !== 'sticky') continue;
+      var zRaw = parseStackingZIndex(style);
+      if (zRaw !== null && zRaw < 0) continue;
+      // Find the stacking-context child in the same level as `overlay`.
+      var elChain = getStackingChain(el);
+      if (!elChain.length) continue;
+      var targetCtx = contentCreatesContext ? content : (parentContext || document.documentElement);
+      var ctxIdx = -1;
+      for (var c = 0; c < elChain.length; c += 1) {
+        if (elChain[c].element === targetCtx) {
+          ctxIdx = c;
+          break;
+        }
+      }
+      if (ctxIdx < 0) {
+        // Element is outside `content`'s stacking context; if it already beats `content`, no overlay z-index change needed.
+        continue;
+      }
+      var levelEntry = elChain[ctxIdx + 1];
+      if (!levelEntry || levelEntry.isAuto || levelEntry.zIndex <= 0) {
+        // Cannot place overlay strictly below an auto/0 z-index occluder safely; SVG fallback covers it.
+        continue;
+      }
+      if (levelEntry.zIndex < minOccluderZ) {
+        minOccluderZ = levelEntry.zIndex;
+      }
+    }
+    if (!Number.isFinite(minOccluderZ) || minOccluderZ <= 0) return DEFAULT_TOP;
+    var maxContentZ = findMaxContentZIndex(content, contentCreatesContext ? content : parentContext);
+    var candidateZ = Math.min(2147483645, minOccluderZ - 1);
+    if (candidateZ < maxContentZ) return DEFAULT_TOP;
+    return Math.max(0, candidateZ);
+  }
+
+  function refreshOverlayZIndex() {
+    var nextZ = computeOverlayZIndex();
+    if (nextZ !== overlayZIndex) {
+      overlayZIndex = nextZ;
+      lastOcclusionSignature = '';
+    }
+    if (overlay && overlay.style.zIndex !== String(overlayZIndex)) {
+      overlay.style.zIndex = String(overlayZIndex);
+    }
+  }
+
+  function isElementStrictlyAboveOverlay(element) {
+    if (!overlay || !element) return false;
+    return compareStrictStackingOrder(element, overlay) > 0;
+  }
+
+  // Exact coordinate-compression vertical-strip sweep to turn arbitrary overlapping/nested/adjacent
+  // opaque rectangles into pairwise-disjoint rectangles (eliminating evenodd parity inversions).
+  function computeDisjointOpaqueRects(rects) {
+    if (rects.length <= 1) return rects.slice();
+    var xs = [];
+    for (var i = 0; i < rects.length; i += 1) {
+      xs.push(rects[i].left, rects[i].right);
+    }
+    xs.sort(function (a, b) { return a - b; });
+    var uniqueXs = [];
+    for (var k = 0; k < xs.length; k += 1) {
+      if (!uniqueXs.length || xs[k] - uniqueXs[uniqueXs.length - 1] > 0.01) {
+        uniqueXs.push(xs[k]);
+      }
+    }
+    var strips = [];
+    for (var s = 0; s < uniqueXs.length - 1; s += 1) {
+      var x0 = uniqueXs[s];
+      var x1 = uniqueXs[s + 1];
+      if (x1 - x0 <= 0.01) continue;
+      var intervals = [];
+      for (var r = 0; r < rects.length; r += 1) {
+        var rect = rects[r];
+        if (rect.left <= x0 + 0.01 && rect.right >= x1 - 0.01) {
+          intervals.push([rect.top, rect.bottom]);
+        }
+      }
+      if (!intervals.length) continue;
+      intervals.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      var merged = [intervals[0]];
+      for (var m = 1; m < intervals.length; m += 1) {
+        var last = merged[merged.length - 1];
+        if (intervals[m][0] <= last[1] + 0.01) {
+          if (intervals[m][1] > last[1]) last[1] = intervals[m][1];
+        } else {
+          merged.push(intervals[m]);
+        }
+      }
+      strips.push({ left: x0, right: x1, intervals: merged });
+    }
+    // Merge horizontally adjacent strips with identical y-interval spans.
+    var output = [];
+    var activeByKey = new Map();
+    for (var p = 0; p < strips.length; p += 1) {
+      var strip = strips[p];
+      var nextActive = new Map();
+      for (var q = 0; q < strip.intervals.length; q += 1) {
+        var span = strip.intervals[q];
+        var key = span[0].toFixed(2) + ':' + span[1].toFixed(2);
+        var existing = activeByKey.get(key);
+        if (existing && Math.abs(existing.right - strip.left) <= 0.02) {
+          existing.right = strip.right;
+          nextActive.set(key, existing);
+        } else {
+          var created = { left: strip.left, top: span[0], right: strip.right, bottom: span[1], alpha: 1 };
+          output.push(created);
+          nextActive.set(key, created);
+        }
+      }
+      activeByKey = nextActive;
+    }
+    return output;
+  }
+
   function refreshOccluderCandidates() {
     var seen = new Set();
     var candidates = [];
@@ -664,6 +909,7 @@
       consider,
     );
     occluderCandidates = candidates;
+    refreshOverlayZIndex();
     lastOcclusionSignature = '';
   }
 
@@ -723,7 +969,11 @@
       if (!isElementActivelyOccluding(el, style, rect)) continue;
       var alpha = getOcclusionAlpha(el, style);
       if (alpha < 0.04) continue;
+      // Keep ALL active occluders for pointer-down rejection even when compositor stacks them above overlay.
       nextActive.push({ rect: rect, alpha: alpha, element: el });
+      // Skip SVG clipPath/mask cutouts for elements guaranteed strictly above overlay in CSS stacking order:
+      // the browser compositor already clips/blends them with zero JS scroll lag.
+      if (isElementStrictlyAboveOverlay(el)) continue;
       var left = Math.max(0, rect.left - offsetX);
       var top = Math.max(0, rect.top - offsetY);
       var right = Math.min(overlayWidth, rect.right - offsetX);
@@ -740,7 +990,7 @@
     }
     activeOccluders = nextActive;
 
-    var signature = overlayWidth + 'x' + overlayHeight + '|' + rects.map(function (r) {
+    var signature = overlayZIndex + '|' + overlayWidth + 'x' + overlayHeight + '|' + rects.map(function (r) {
       return r.left.toFixed(1) + ',' + r.top.toFixed(1) + ',' + r.right.toFixed(1) + ',' + r.bottom.toFixed(1) + ',' + r.alpha.toFixed(2);
     }).join(';');
     if (signature === lastOcclusionSignature) return;
@@ -761,11 +1011,12 @@
     var outerBottom = outerTop + outerHeight;
 
     if (!hasSemiTransparent) {
+      var disjoint = computeDisjointOpaqueRects(rects);
       var d = 'M' + outerLeft + ',' + outerTop +
         'H' + outerRight +
         'V' + outerBottom +
         'H' + outerLeft + 'Z';
-      rects.forEach(function (r) {
+      disjoint.forEach(function (r) {
         d += ' M' + r.left.toFixed(2) + ',' + r.top.toFixed(2) +
           'H' + r.right.toFixed(2) +
           'V' + r.bottom.toFixed(2) +
@@ -781,6 +1032,7 @@
     overlayMask.setAttribute('y', String(outerTop));
     overlayMask.setAttribute('width', String(outerWidth));
     overlayMask.setAttribute('height', String(outerHeight));
+    overlayMask.setAttribute('color-interpolation', 'sRGB');
     overlayMask.textContent = '';
     var base = document.createElementNS(SVG_NS, 'rect');
     base.setAttribute('x', String(outerLeft));
@@ -789,14 +1041,18 @@
     base.setAttribute('height', String(outerHeight));
     base.setAttribute('fill', '#ffffff');
     overlayMask.appendChild(base);
+    // Order-independent multiplicative attenuation: painting pure black (#000000) with fill-opacity=alpha
+    // gives L' = L * (1 - alpha), so an opaque rect (alpha=1 -> L=0) can never be undone by a later
+    // semi-transparent rect, and overlapping semi-transparent layers compose cleanly.
     rects.forEach(function (r) {
       var hole = document.createElementNS(SVG_NS, 'rect');
       hole.setAttribute('x', r.left.toFixed(2));
       hole.setAttribute('y', r.top.toFixed(2));
       hole.setAttribute('width', (r.right - r.left).toFixed(2));
       hole.setAttribute('height', (r.bottom - r.top).toFixed(2));
-      var gray = r.alpha >= 0.95 ? 0 : Math.round((1 - r.alpha) * 255);
-      hole.setAttribute('fill', 'rgb(' + gray + ',' + gray + ',' + gray + ')');
+      var effectiveAlpha = r.alpha >= 0.95 ? 1 : r.alpha;
+      hole.setAttribute('fill', '#000000');
+      hole.setAttribute('fill-opacity', effectiveAlpha.toFixed(4));
       overlayMask.appendChild(hole);
     });
     overlayContent.setAttribute('mask', 'url(#studyhtml-occluder-mask)');
@@ -888,14 +1144,25 @@
     if (!writing) hideEraserCursor();
   }
 
-  function updateOverlayViewBox() {
+  function updateOverlayViewBox(allowShrinkCheck) {
     if (!overlay || !content) return false;
     diagnosticCount('scroll-height-read');
-    var previousDisplay = overlay.style.display;
-    if (previousDisplay !== 'none') overlay.style.display = 'none';
-    var width = Math.max(1, content.clientWidth);
-    var height = Math.max(1, content.scrollHeight);
-    if (previousDisplay !== 'none') overlay.style.display = previousDisplay;
+    var shouldMeasureWithoutOverlay = allowShrinkCheck !== false;
+    var width;
+    var height;
+    if (shouldMeasureWithoutOverlay) {
+      ignoreResizeCount += 1;
+      var previousDisplay = overlay.style.display;
+      if (previousDisplay !== 'none') overlay.style.display = 'none';
+      width = Math.max(1, content.clientWidth);
+      height = Math.max(1, content.scrollHeight);
+      if (previousDisplay !== 'none') overlay.style.display = previousDisplay;
+      // Clear guard asynchronously on next microtask/frame if ResizeObserver does not fire synchronously.
+      setTimeout(function () { if (ignoreResizeCount > 0) ignoreResizeCount -= 1; }, 0);
+    } else {
+      width = Math.max(1, content.clientWidth);
+      height = Math.max(overlayHeight || 1, content.scrollHeight);
+    }
     if (width === overlayWidth && height === overlayHeight) return false;
     diagnosticCount('overlay-view-box-update');
     overlayWidth = width;
@@ -916,11 +1183,16 @@
     if (typeof ResizeObserver !== 'function') return;
     if (!content) return;
     resizeObserver = new ResizeObserver(function () {
+      if (ignoreResizeCount > 0) {
+        ignoreResizeCount -= 1;
+        return;
+      }
       diagnosticCount('resize');
       if (outlineOffsets && document.documentElement.scrollHeight !== outlineOffsetHeight) {
         outlineOffsets = null;
       }
-      scheduleRender();
+      lastResizeRenderAt = performance.now();
+      scheduleRender(true);
       scheduleLayoutSettled();
     });
     resizeObserver.observe(content);
@@ -1587,7 +1859,9 @@
     target.appendChild(createStrokeGroup(stroke, mapped));
   }
 
-  function renderBody() {
+  var pendingShrinkCheck = false;
+
+  function renderBody(allowShrinkCheck) {
     var hasBodyStrokes = strokes.some(function (stroke) {
       return stroke.coordinateSpace !== 'legacy-anchor-normalized-v1';
     });
@@ -1595,20 +1869,22 @@
       if (overlay) {
         ensureOverlayStructure();
         if (overlayContent && overlayContent.childNodes.length) overlayContent.textContent = '';
-        if (!updateOverlayViewBox()) updateOverlayOcclusion();
+        if (!updateOverlayViewBox(allowShrinkCheck)) updateOverlayOcclusion();
       }
       draftGroup = null;
       return;
     }
     if (!overlay) createOverlay();
     ensureOverlayStructure();
-    if (!updateOverlayViewBox()) updateOverlayOcclusion();
-    overlayContent.textContent = '';
-    draftGroup = null;
+    if (!updateOverlayViewBox(allowShrinkCheck)) updateOverlayOcclusion();
+    var fragment = document.createDocumentFragment();
     var layoutCache = new Map();
     strokes.forEach(function (stroke) {
-      appendMappedStroke(overlayContent, stroke, layoutCache);
+      appendMappedStroke(fragment, stroke, layoutCache);
     });
+    overlayContent.textContent = '';
+    overlayContent.appendChild(fragment);
+    draftGroup = null;
   }
 
   function renderDraftImpl() {
@@ -1670,22 +1946,25 @@
     });
   }
 
-  function renderAllImpl() {
-    renderBody();
+  function renderAllImpl(allowShrinkCheck) {
+    renderBody(allowShrinkCheck);
     renderDraft();
     renderLegacy();
   }
 
-  function renderAll() {
-    diagnosticMeasure('renderAll', renderAllImpl);
+  function renderAll(allowShrinkCheck) {
+    diagnosticMeasure('renderAll', function () { renderAllImpl(allowShrinkCheck); });
   }
 
-  function scheduleRender() {
+  function scheduleRender(allowShrinkCheck) {
+    if (allowShrinkCheck) pendingShrinkCheck = true;
     diagnosticCount('schedule-render');
     if (renderFrame) return;
     renderFrame = requestAnimationFrame(function () {
+      var checkShrink = pendingShrinkCheck;
+      pendingShrinkCheck = false;
       renderFrame = 0;
-      renderAll();
+      renderAll(checkShrink);
     });
   }
 
@@ -2094,8 +2373,13 @@
       diagnosticCount('window-resize');
       outlineOffsets = null;
       lastOcclusionSignature = '';
+      // Avoid double work when ResizeObserver already scheduled a render in the same tick.
+      if (performance.now() - lastResizeRenderAt < 8 && renderFrame) {
+        scheduleOcclusionUpdate();
+        return;
+      }
       scheduleOcclusionUpdate();
-      scheduleRender();
+      scheduleRender(true);
     }, { passive: true });
   }
 

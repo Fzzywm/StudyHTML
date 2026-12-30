@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DiagnosticReport } from '../../src/diagnostics/recorder';
@@ -32,6 +33,7 @@ async function exportDiagnostics(page: Page): Promise<DiagnosticReport> {
 }
 
 test('diagnostics captures medical import, runtime geometry, and sanitized timing evidence', async ({ page }) => {
+  test.skip(!existsSync(medicalFile), '缺少本地私人医学教材样本（STUDYHTML_TEST_TEXTBOOK 或 local-test-data/medical-textbook.html）');
   await page.setViewportSize({ width: 1284, height: 834 });
   await page.goto('/');
   await page.getByTestId('open-diagnostics').click();
@@ -51,9 +53,9 @@ test('diagnostics captures medical import, runtime geometry, and sanitized timin
   const report = await exportDiagnostics(page);
   const eventNames = report.events.map((event) => event.name);
 
-  expect(report.environment.appVersion).toBe('0.8.0-alpha');
+  expect(report.environment.appVersion).toBe('0.8.1-alpha');
   expect(report.environment.buildId).not.toBe('dev');
-  expect(report.runtimeVersion).toContain('0.8.0-alpha-runtime');
+  expect(report.runtimeVersion).toContain('0.8.1-alpha-runtime');
   expect(eventNames).toEqual(expect.arrayContaining([
     'file-selected',
     'analysis-complete',
