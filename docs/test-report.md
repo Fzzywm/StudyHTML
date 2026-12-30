@@ -21,6 +21,9 @@
 - Note: the two medical-textbook E2E tests (`diagnostics.spec.ts:34`, `reader.spec.ts:49`) could not run in this clean repository snapshot because the private textbook `local-test-data/medical-textbook.html` is excluded by design. They are NOT claimed as passed.
 - Independent read-only code review returned **CONDITIONAL PASS** with 0 Critical, 3 Important, and 9 Minor findings. All 3 Important findings (`z-index < 0` background exclusion in occluder check, `1024px` outer margin around `<clipPath>`/`<mask>`, and strict assertion in `hw-reject-no-annotation` runtime test) and 5 Minor findings (`navStartedAtRef` reset on error, `useCallback` deps, duplicate `updateOverlayOcclusion()` removal, dead `outlineById` removal, and `Escape` close on Settings dialog) were fixed and reverified before packaging.
 - Physical MatePad verification of `0.8.0-alpha` has NOT been executed yet and awaits user testing (see `docs/experience-0.8.0-matepad-checklist.md`).
+- Final signed APK was built from clean source `fb84ef4299253fa2b60eceecf20784d6435d5f11` (`fb84ef4`, feature commit `ce4dd16`) with build identity `fb84ef4-48938bce7bd6`. Package `com.studyhtml.app`, version `0.8.0-alpha`, version code `4`, certificate `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`, zipalign, permissions (`1`, no `INTERNET`), and assets (`2`) passed `verify-apk.ps1`. APK SHA-256: `3e9fb0f3c74e8741835f19536996136172b9a4355dfb5325463bdf0a9e476d80`.
+- Review ZIP `StudyHTML-0.8.0-alpha-experience-0.8.0-review.zip` has SHA-256 `c133084c3e6f789934514bcf8d398fc7945f8374bd8f9bfc1f4498f135380da7`. Extracted verification passed `205` files and `204` SHA-256 entries with build identity `fb84ef4-48938bce7bd6`.
+- ADB emulator smoke was not executed because no emulator or physical device was connected.
 
 ## Routed HTML 0.7.0 MVP (2026-12-13)
 

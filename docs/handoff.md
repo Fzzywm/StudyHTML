@@ -4,7 +4,7 @@ Last updated: 2026-12-30
 
 ## 1. Current Task And State
 
-`0.8.0-alpha` (version code `4`, branch `codex/experience-0.8.0`) delivers fixed/sticky header occlusion clipping, special-region handwriting hardening and rejection diagnostics, continuous & routed TOC navigation optimization, independent straight-line mode for pen and highlighter, global default-closed sidebar settings, and updated long-term GitHub maintenance rules in `AGENTS.md`. Physical MatePad acceptance of `0.8.0-alpha` remains pending user testing.
+`0.8.0-alpha` (version code `4`, branch `codex/experience-0.8.0`, APK source `fb84ef4299253fa2b60eceecf20784d6435d5f11`, build identity `fb84ef4-48938bce7bd6`) delivers fixed/sticky header occlusion clipping, special-region handwriting hardening and rejection diagnostics, continuous & routed TOC navigation optimization, independent straight-line mode for pen and highlighter, global default-closed sidebar settings, and updated long-term GitHub maintenance rules in `AGENTS.md`. Physical MatePad acceptance of `0.8.0-alpha` remains pending user testing.
 
 The user reported on 2026-12-13 that `0.6.1-alpha` MatePad physical verification completed normally. This is recorded as user acceptance feedback without inventing itemized fault-injection or long-soak results.
 

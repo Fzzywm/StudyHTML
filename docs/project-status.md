@@ -9,7 +9,7 @@ Last updated: 2026-12-30
 | Product | StudyHTML local-first HTML notebook reader |
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
 | Android alpha | `0.8.0-alpha` experience-optimization candidate (target version code `4`); `0.7.0-alpha` remains code `3`; user-accepted `0.6.1-alpha` remains code `2` |
-| Current branch | `codex/experience-0.8.0`, created from `0.7.0-alpha` docs HEAD `62b2fec` (source `5f3e51c`) |
+| Current branch | `codex/experience-0.8.0`, created from `0.7.0-alpha` docs HEAD `62b2fec` (source `5f3e51c`); `0.8.0-alpha` APK source `fb84ef4299253fa2b60eceecf20784d6435d5f11` (`fb84ef4-48938bce7bd6`) |
 | Maintenance APK source | `9fadf2a20398137c423a538864e8f8d36811b55b` |
 | Maintenance build identity | `9fadf2a-bad0eb181172` |
 | v0.5.2 baseline | `cdba316` |
