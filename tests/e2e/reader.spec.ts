@@ -349,7 +349,7 @@ test('body and note strokes persist after reload and stay isolated per document'
   await expect(page.locator('.note-canvas [data-stroke-id]')).toHaveCount(0);
 });
 
-test('portrait uses drawers and landscape restores side panels', async ({ page }) => {
+test('portrait uses drawers and landscape respects manual sidebar state', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
   await importHtml(page, staticFile);
   await expect(page.getByTestId('toggle-toc')).toHaveAttribute('aria-expanded', 'false');
@@ -366,31 +366,38 @@ test('portrait uses drawers and landscape restores side panels', async ({ page }
   await expect(page.getByTestId('notes-panel')).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.getByTestId('toggle-toc')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('toggle-toc')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('toggle-notes')).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('landscape toggles collapse side panels and expand the document', async ({ page }) => {
+test('landscape starts with side panels closed and toggles expand or collapse the document', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await importHtml(page, staticFile);
   const stage = page.locator('.document-stage');
-  const initialWidth = (await stage.boundingBox())!.width;
+  await expect(page.getByTestId('toggle-toc')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('toggle-notes')).toHaveAttribute('aria-expanded', 'false');
+  const workspaceWidth = (await page.locator('.reader-workspace').boundingBox())!.width;
+  const closedStageBox = (await stage.boundingBox())!;
+  const closedFrameBox = (await page.getByTestId('reader-frame').boundingBox())!;
+  expect(closedStageBox.width).toBeCloseTo(workspaceWidth, 0);
+  expect(closedFrameBox.width).toBeGreaterThan(1180);
+  expect(closedFrameBox.width).toBeCloseTo(closedStageBox.width - 24, 0);
+
+  await page.getByTestId('toggle-toc').click();
+  await expect(page.getByTestId('toc-panel')).toBeVisible();
+  await page.getByTestId('toggle-notes').click();
+  await expect(page.getByTestId('notes-panel')).toBeVisible();
+  const bothOpenWidth = (await stage.boundingBox())!.width;
+  expect(bothOpenWidth).toBeLessThan(closedStageBox.width);
 
   await page.getByTestId('toggle-toc').click();
   await expect(page.getByTestId('toc-panel')).toBeHidden();
-  expect((await stage.boundingBox())!.width).toBeGreaterThan(initialWidth);
+  expect((await stage.boundingBox())!.width).toBeGreaterThan(bothOpenWidth);
 
   const widthWithoutToc = (await stage.boundingBox())!.width;
   await page.getByTestId('toggle-notes').click();
   await expect(page.getByTestId('notes-panel')).toBeHidden();
   expect((await stage.boundingBox())!.width).toBeGreaterThan(widthWithoutToc);
-
-  const workspaceWidth = (await page.locator('.reader-workspace').boundingBox())!.width;
-  const stageBox = (await stage.boundingBox())!;
-  const frameBox = (await page.getByTestId('reader-frame').boundingBox())!;
-  expect(stageBox.width).toBeCloseTo(workspaceWidth, 0);
-  expect(frameBox.width).toBeGreaterThan(1180);
-  expect(frameBox.width).toBeCloseTo(stageBox.width - 24, 0);
 });
 
 test('read mode keeps annotation setup lazy and restores only saved runtime anchors', async ({ page }) => {
@@ -1071,6 +1078,8 @@ test('body eraser hits strokes after the document has scrolled', async ({ page }
 test('note pages follow outline selection and remain isolated after reload', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await importHtml(page, staticFile);
+  await page.getByTestId('toggle-toc').click();
+  await expect(page.getByTestId('toc-panel')).toBeVisible();
   await page.getByTestId('surface-note').click();
   await page.getByTestId('mode-write').click();
   await expect(page.getByTestId('note-page-select')).toBeVisible();
@@ -1243,6 +1252,8 @@ test('body undo and redo persist the same stroke history', async ({ page }) => {
 test('manual note-page selection is restored after refresh', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await importHtml(page, staticFile);
+  await page.getByTestId('toggle-toc').click();
+  await expect(page.getByTestId('toc-panel')).toBeVisible();
   await page.getByTestId('surface-note').click();
   await page.getByTestId('mode-write').click();
   await page.getByTestId('note-page-select').selectOption({ label: '第二节：分页笔记' });

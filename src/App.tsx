@@ -80,6 +80,10 @@ const defaultSettings: ReaderSettings = {
   showToc: true,
   showNotes: true,
   layout: 'fixed',
+  penStraightLine: false,
+  highlighterStraightLine: false,
+  defaultShowToc: false,
+  defaultShowNotes: false,
 };
 
 interface PendingImport {
@@ -1021,6 +1025,8 @@ export default function App() {
         onDeleteRevision={handleDeleteRevision}
         pwaNotice={pwaNotice}
         onOpenDiagnostics={() => setDiagnosticsOpen(true)}
+        settings={settings}
+        onSettingsChange={handleSettingsChange}
       />
       {reviewDialog}
       {diagnosticsPanel}

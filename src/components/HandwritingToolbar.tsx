@@ -5,6 +5,7 @@ import {
   Highlighter,
   PenLine,
   Redo2,
+  Slash,
   Sparkles,
   Trash2,
   Undo2,
@@ -47,6 +48,23 @@ export function HandwritingToolbar({
     { value: 'write', label: '书写', icon: PenLine },
     { value: 'smart', label: '智能', icon: Sparkles },
   ];
+  const isDrawingTool = settings.tool === 'pen' || settings.tool === 'highlighter';
+  const straightLineActive = settings.tool === 'pen'
+    ? Boolean(settings.penStraightLine)
+    : settings.tool === 'highlighter'
+      ? Boolean(settings.highlighterStraightLine)
+      : false;
+  const activeToolLabel = settings.tool === 'highlighter' ? '荧光笔' : '普通笔';
+  const straightLineLabel = `${activeToolLabel}直线模式`;
+
+  function toggleStraightLine() {
+    if (!isDrawingTool) return;
+    if (settings.tool === 'pen') {
+      onChange({ penStraightLine: !settings.penStraightLine });
+    } else if (settings.tool === 'highlighter') {
+      onChange({ highlighterStraightLine: !settings.highlighterStraightLine });
+    }
+  }
 
   return (
     <div className="handwriting-toolbar" aria-label="手写工具栏">
@@ -106,6 +124,18 @@ export function HandwritingToolbar({
             <Icon size={18} />
           </button>
         ))}
+        <button
+          type="button"
+          className={`icon-button straight-line-toggle ${straightLineActive ? 'active' : ''}`}
+          aria-label={straightLineLabel}
+          aria-pressed={straightLineActive}
+          title={isDrawingTool ? `${straightLineLabel}：${straightLineActive ? '开启' : '关闭'}` : '仅普通笔和荧光笔支持直线模式'}
+          data-testid="toggle-straight-line"
+          disabled={!isDrawingTool}
+          onClick={toggleStraightLine}
+        >
+          <Slash size={17} />
+        </button>
       </div>
 
       <div className="color-swatches" aria-label="笔色">

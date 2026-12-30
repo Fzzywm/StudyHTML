@@ -11,6 +11,7 @@ export type ProtocolType =
   | 'SET_SIZE'
   | 'SET_ERASER_SIZE'
   | 'SET_TOUCH_DRAW'
+  | 'SET_STRAIGHT_LINE'
   | 'SET_DIAGNOSTICS'
   | 'LOAD_STROKES'
   | 'SYNC_STROKES'
@@ -324,6 +325,10 @@ function hasValidPayload(type: ProtocolType, payload: unknown): boolean {
       return isRecord(payload) && isFiniteNumber(payload.size) && payload.size >= 8 && payload.size <= 80;
     case 'SET_TOUCH_DRAW':
       return isRecord(payload) && typeof payload.enabled === 'boolean';
+    case 'SET_STRAIGHT_LINE':
+      return isRecord(payload) &&
+        (payload.tool === 'pen' || payload.tool === 'highlighter') &&
+        typeof payload.enabled === 'boolean';
     case 'SET_DIAGNOSTICS':
       return isRecord(payload) && typeof payload.enabled === 'boolean';
     case 'LOAD_STROKES':

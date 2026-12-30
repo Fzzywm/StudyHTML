@@ -94,6 +94,80 @@ describe('NoteCanvas', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('commits a 2-point straight line with uniform pressure when straight-line mode is enabled for the active tool', () => {
+    const onCommit = vi.fn();
+    const { container } = render(
+      <NoteCanvas
+        documentId="doc"
+        revisionId="rev"
+        notePageId="doc:note:k1"
+        strokes={[]}
+        settings={{ ...settings, tool: 'highlighter', highlighterStraightLine: true, penStraightLine: false }}
+        onCommit={onCommit}
+        onDelete={vi.fn()}
+      />,
+    );
+    const svg = container.querySelector('svg')!;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 490,
+      height: 700,
+      right: 490,
+      bottom: 700,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent(svg, pointerEvent('pointerdown', { clientX: 50, clientY: 100, pressure: 0.4 }));
+    fireEvent(svg, pointerEvent('pointermove', { clientX: 120, clientY: 220, pressure: 0.8 }));
+    fireEvent(svg, pointerEvent('pointermove', { clientX: 200, clientY: 50, pressure: 0.9 }));
+    fireEvent(svg, pointerEvent('pointerup', { clientX: 300, clientY: 100, pressure: 0.7 }));
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    const stroke = onCommit.mock.calls[0][0] as Stroke;
+    expect(stroke.tool).toBe('highlighter');
+    expect(stroke.points).toHaveLength(2);
+    expect(stroke.points[0].pressure).toBe(0.4);
+    expect(stroke.points[1].pressure).toBe(0.4);
+    expect(stroke.points[1].x).toBeGreaterThan(stroke.points[0].x);
+  });
+
+  it('keeps freehand strokes when straight-line mode is enabled only for the other tool', () => {
+    const onCommit = vi.fn();
+    const { container } = render(
+      <NoteCanvas
+        documentId="doc"
+        revisionId="rev"
+        notePageId="doc:note:k1"
+        strokes={[]}
+        settings={{ ...settings, tool: 'pen', highlighterStraightLine: true, penStraightLine: false }}
+        onCommit={onCommit}
+        onDelete={vi.fn()}
+      />,
+    );
+    const svg = container.querySelector('svg')!;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 490,
+      height: 700,
+      right: 490,
+      bottom: 700,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent(svg, pointerEvent('pointerdown', { clientX: 50, clientY: 100, pressure: 0.5 }));
+    fireEvent(svg, pointerEvent('pointermove', { clientX: 120, clientY: 220, pressure: 0.6 }));
+    fireEvent(svg, pointerEvent('pointermove', { clientX: 200, clientY: 150, pressure: 0.7 }));
+    fireEvent(svg, pointerEvent('pointerup', { clientX: 300, clientY: 120, pressure: 0.5 }));
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    const stroke = onCommit.mock.calls[0][0] as Stroke;
+    expect(stroke.points.length).toBeGreaterThan(2);
+  });
+
   it('keeps an active draft intact when update preparation is requested', () => {
     const onCommit = vi.fn();
     const ref = createRef<NoteCanvasHandle>();

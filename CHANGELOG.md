@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0-alpha
+
+### Fixed
+
+- Added cached vector occlusion clipping (`clipPath` for opaque occluders, `mask` for semi-transparent occluders) for fixed/sticky headers and explicit `[data-studyhtml-occluder]` elements so scrolled body strokes no longer bleed over top headers while remaining intact and fully visible when scrolled back.
+- Hardened body anchor resolution for SVG primitives, MathJax containers, and routed textbooks with non-ASCII or invalid inner element IDs by walking up to the nearest visible valid host anchor.
+- Enforced `[data-studyhtml-no-annotation]` in both continuous and routed modes, protected active opaque occluders from accidental invisible strokes, and avoided leaking `handwriting-start` events on rejected pointer downs.
+
+### Added
+
+- Added lightweight, bounded handwriting diagnostics counters (`hw-pointerdown`, `hw-accepted`, `hw-rejected`, `hw-reject-*`, `hw-pointercancel`, `hw-lost-capture`, `hw-draft-created`, `hw-commit`, `hw-save-ok`, `hw-save-fail`) and navigation phase timings (`nav-click-to-send`, `nav-scroll`, `nav-route-render`, `nav-layout-restore`, `nav-stroke-load`, `nav-total`, `nav-deduped`).
+- Added independent straight-line drawing mode for both pen and highlighter in the handwriting toolbar and shared geometry helpers reused by body runtime and `NoteCanvas`. Both default to freehand, produce exact 2-point straight lines with uniform pressure, and remain compatible with eraser, undo/redo, clear, backups, and routed isolation.
+- Added global reader sidebar default settings (`defaultShowToc` and `defaultShowNotes`, both defaulting to `false`) in the Library settings dialog. Manual session toggles do not mutate global defaults, chapter/route switches do not reset open state, and narrow viewports keep drawers closed on entry.
+- Added synthetic fixtures (`tests/fixtures/occlusion-writing.html`, `tests/fixtures/large-continuous.html`), `docs/experience-0.8.0-matepad-checklist.md`, and updated maintenance rules in `AGENTS.md` for default GitHub syncing after tests and privacy audits.
+
+### Improved
+
+- Optimized TOC navigation performance by using instant scroll (`behavior: 'auto'`) for large continuous-document jumps (> max(1.5× viewport height, 1200px)), deduplicating same-target continuous jumps and same-route parent TOC clicks, indexing outline lookups by ID, and skipping empty overlay clears on `LOAD_STROKES`.
+
+### Compatibility
+
+- Kept Dexie v4 and all nine tables, backup v2 (with v1 reading), application ID `com.studyhtml.app`, fixed local origin, sandbox/CSP, offline policy, and long-term signing certificate. Version code increases from `3` to `4`.
+
 ## 0.7.0-alpha
 
 ### Added

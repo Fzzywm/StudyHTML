@@ -1075,4 +1075,129 @@ describe('reader runtime routed navigation', () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(runtime.messages.some((message) => message.type === 'STROKE_COMMIT')).toBe(false);
   });
+
+  it('walks up from a non-ASCII inner id in routed mode to the nearest valid target anchor', async () => {
+    const runtime = await startRuntime(routedRuntimeOptions());
+    runtime.runtimeWindow.StudyHTMLRouter!.register({
+      navigate: (routeId, options) => runtime.runtimeWindow.StudyHTMLRuntime!.reportRouteReady(routeId, options.requestId),
+      getCurrentRouteId: () => 'chapter-1',
+    });
+    runtime.send('ROUTE_NAVIGATE', {
+      requestId: 'route-nonascii-id',
+      epoch: 1,
+      source: 'parent',
+      routeId: 'chapter-1',
+      anchorId: 'unit-chapter-1',
+      targetId: 'chapter-1-content',
+    });
+    await waitFor(() => runtime.messages.some((message) => message.type === 'ROUTE_READY'), 'route ready');
+    runtime.dom.window.document.getElementById('route-root')!.innerHTML =
+      '<section id="chapter-1-content"><div id="我的公式"><p id="公式文本">E=mc²</p></div></section>';
+    const section = runtime.dom.window.document.getElementById('chapter-1-content')!;
+    const rect = { left: 10, top: 20, right: 310, bottom: 220, width: 300, height: 200, x: 10, y: 20, toJSON: () => ({}) };
+    section.getBoundingClientRect = () => rect as DOMRect;
+    section.getClientRects = () => [rect] as unknown as DOMRectList;
+    const p = runtime.dom.window.document.getElementById('公式文本')!;
+    p.getBoundingClientRect = () => rect as DOMRect;
+    p.getClientRects = () => [rect] as unknown as DOMRectList;
+
+    runtime.send('RESTORE_PROGRESS', { scrollY: 0, ratio: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    dispatchPointer(runtime.dom, 'pointerdown', '#公式文本');
+    dispatchPointer(runtime.dom, 'pointerup', '#公式文本');
+    await waitFor(() => runtime.messages.some((message) => message.type === 'STROKE_COMMIT'), 'stroke commit');
+    const commit = runtime.messages.find((message) => message.type === 'STROKE_COMMIT')!.payload as {
+      stroke: { routeId: string; points: Array<{ anchor: string }> };
+    };
+    expect(commit.stroke.routeId).toBe('chapter-1');
+    expect(commit.stroke.points[0].anchor).toBe('chapter-1-content');
+  });
+
+  it('rejects data-studyhtml-no-annotation in continuous mode without leaking handwriting-start', async () => {
+    const runtime = await startRuntime({
+      contentHtml: '<main><p id="ok">OK</p><div id="blocked" data-studyhtml-no-annotation><p id="blocked-inner">No</p></div></main>',
+    });
+    runtime.send('SET_DIAGNOSTICS', { enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const inner = runtime.dom.window.document.getElementById('blocked-inner')!;
+    const rect = { left: 10, top: 20, right: 200, bottom: 60, width: 190, height: 40, x: 10, y: 20, toJSON: () => ({}) };
+    inner.getBoundingClientRect = () => rect as DOMRect;
+    inner.getClientRects = () => [rect] as unknown as DOMRectList;
+
+    dispatchPointer(runtime.dom, 'pointerdown', '#blocked-inner');
+    dispatchPointer(runtime.dom, 'pointerup', '#blocked-inner');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(runtime.messages.some((message) => message.type === 'STROKE_COMMIT')).toBe(false);
+    const diagEvents = runtime.messages
+      .filter((message) => message.type === 'DIAGNOSTICS_EVENT')
+      .map((message) => message.payload as { event?: string; counters?: Record<string, number> });
+    expect(diagEvents.some((event) => event.event === 'handwriting-start')).toBe(false);
+    // Turning diagnostics off flushes a final snapshot before disabling counters.
+    runtime.send('SET_DIAGNOSTICS', { enabled: false });
+    await waitFor(() => runtime.messages.some((message) => {
+      if (message.type !== 'DIAGNOSTICS_EVENT') return false;
+      const counters = (message.payload as { counters?: Record<string, number> }).counters;
+      return (counters?.['hw-reject-no-annotation'] || 0) >= 1;
+    }), 'hw-reject-no-annotation diagnostic counter');
+    const latest = [...runtime.messages]
+      .reverse()
+      .filter((message) => message.type === 'DIAGNOSTICS_EVENT')
+      .map((message) => message.payload as { counters?: Record<string, number> })
+      .find((event) => (event.counters?.['hw-reject-no-annotation'] || 0) >= 1);
+    expect(latest?.counters?.['hw-reject-no-annotation']).toBeGreaterThanOrEqual(1);
+    expect(latest?.counters?.['hw-rejected']).toBeGreaterThanOrEqual(1);
+  });
+
+  it('commits a 2-point straight line on body runtime when enabled for the active tool', async () => {
+    const runtime = await startRuntime({
+      contentHtml: '<main><p id="p1">Text</p></main>',
+    });
+    const p1 = runtime.dom.window.document.getElementById('p1')!;
+    const rect = { left: 10, top: 20, right: 310, bottom: 120, width: 300, height: 100, x: 10, y: 20, toJSON: () => ({}) };
+    p1.getBoundingClientRect = () => rect as DOMRect;
+    p1.getClientRects = () => [rect] as unknown as DOMRectList;
+
+    runtime.send('SET_TOOL', { tool: 'highlighter' });
+    runtime.send('SET_STRAIGHT_LINE', { tool: 'highlighter', enabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const sendAt = (type: string, x: number, y: number, pressure: number) => {
+      const ev = new runtime.dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+      Object.defineProperties(ev, { pointerId: { value: 7 }, pointerType: { value: 'pen' }, pressure: { value: pressure }, isPrimary: { value: true } });
+      p1.dispatchEvent(ev);
+    };
+    sendAt('pointerdown', 20, 40, 0.3);
+    sendAt('pointermove', 80, 90, 0.8);
+    sendAt('pointermove', 160, 10, 0.9);
+    sendAt('pointerup', 220, 50, 0.6);
+
+    await waitFor(() => runtime.messages.some((message) => message.type === 'STROKE_COMMIT'), 'straight commit');
+    const commit = runtime.messages.find((message) => message.type === 'STROKE_COMMIT')!.payload as {
+      stroke: { tool: string; points: Array<{ pressure: number }> };
+    };
+    expect(commit.stroke.tool).toBe('highlighter');
+    expect(commit.stroke.points).toHaveLength(2);
+    expect(commit.stroke.points[0].pressure).toBe(0.3);
+    expect(commit.stroke.points[1].pressure).toBe(0.3);
+  });
+
+  it('uses auto scroll for far jumps and smooth scroll for short jumps in NAVIGATE', async () => {
+    const runtime = await startRuntime({
+      contentHtml: '<main><h2 id="near">Near</h2><h2 id="far">Far</h2></main>',
+    });
+    const near = runtime.dom.window.document.getElementById('near')!;
+    const far = runtime.dom.window.document.getElementById('far')!;
+    const nearScroll = vi.fn();
+    const farScroll = vi.fn();
+    near.scrollIntoView = nearScroll;
+    far.scrollIntoView = farScroll;
+    near.getBoundingClientRect = () => ({ top: 400, bottom: 440, left: 0, right: 100, width: 100, height: 40, x: 0, y: 400, toJSON: () => ({}) } as DOMRect);
+    far.getBoundingClientRect = () => ({ top: 5000, bottom: 5040, left: 0, right: 100, width: 100, height: 40, x: 0, y: 5000, toJSON: () => ({}) } as DOMRect);
+
+    runtime.send('NAVIGATE', { id: 'near' });
+    runtime.send('NAVIGATE', { id: 'far' });
+    await waitFor(() => farScroll.mock.calls.length === 1, 'navigate calls');
+    expect(nearScroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(farScroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+  });
 });

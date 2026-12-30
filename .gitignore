@@ -41,6 +41,9 @@ signing.properties
 *.sqlite3
 *.log
 studyhtml-diagnostics-*.json
+*-diagnostics*.json
+studyhtml-backup-*.json
+无法正常书写*.json
 
 # Local packages and temporary files
 *.apk

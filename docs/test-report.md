@@ -1,5 +1,27 @@
 # StudyHTML Test Report
 
+## Experience Optimization 0.8.0-alpha (2026-12-30)
+
+- Scope: fixed/sticky header occlusion clipping (`clipPath` / `mask`), special-region body handwriting & anchor resolution hardening, lightweight handwriting rejection diagnostics, continuous & routed TOC navigation optimization, independent straight-line mode for pen & highlighter (body + `NoteCanvas`), global reader sidebar defaults (`defaultShowToc` / `defaultShowNotes`, both default `false`), and `AGENTS.md` default GitHub maintenance rules. Dexie remains v4 with nine tables, backup remains v2 (reading v1), package `com.studyhtml.app`, origin, sandbox, CSP, native bridge, permissions, and long-term signing certificate are unchanged; version code increases from `3` to `4`.
+
+| Suite | Result |
+| --- | --- |
+| TypeScript | `npm.cmd run typecheck` passed |
+| Vitest | 333/333 passed in 29 files (after review fixes) |
+| Review-script tests | 10/10 passed |
+| Production build | Passed (`dist/assets/index-BV28_HNZ.js` 661.05 kB; existing chunk warning retained) |
+| Playwright E2E (initial full run) | 148 passed, 1 intentional skip, 11 failed (4 missing private `local-test-data/medical-textbook.html`; 6 old sidebar-default-open assertions; 1 tablet touch-target assertion hidden by closed sidebar) |
+| Playwright E2E (post-fix targeted rerun) | `experience-080` + `routed` 14/14 passed; `diagnostics` collapsed geometry 2/2 passed; `phase2` resizer 2/2 passed; `pwa` 44px touch targets (incl. `toggle-straight-line`) 1 passed / 1 intentional desktop skip; `reader` note pages & manual selection 4/4 passed |
+| Android Kotlin unit tests | `testDebugUnitTest` BUILD SUCCESSFUL (24 Gradle tasks executed) |
+| Diff check | Checked prior to commit |
+
+- Synthetic far-jump TOC navigation benchmark (`tests/fixtures/large-continuous.html`, 80 sections, `scrollHeight = 17,180px`, `maxScroll = 16,380px`, 1280×800 Chromium):
+  - `behavior: 'smooth'` (0.7.0 baseline): `1480.1 ms` settle time, `89` scroll events, `90` frames.
+  - `behavior: 'auto'` (0.8.0 far-jump threshold `> max(1.5× viewport height, 1200px)`): `0.4 ms` settle time, `1` scroll event, `1` frame.
+- Note: the two medical-textbook E2E tests (`diagnostics.spec.ts:34`, `reader.spec.ts:49`) could not run in this clean repository snapshot because the private textbook `local-test-data/medical-textbook.html` is excluded by design. They are NOT claimed as passed.
+- Independent read-only code review returned **CONDITIONAL PASS** with 0 Critical, 3 Important, and 9 Minor findings. All 3 Important findings (`z-index < 0` background exclusion in occluder check, `1024px` outer margin around `<clipPath>`/`<mask>`, and strict assertion in `hw-reject-no-annotation` runtime test) and 5 Minor findings (`navStartedAtRef` reset on error, `useCallback` deps, duplicate `updateOverlayOcclusion()` removal, dead `outlineById` removal, and `Escape` close on Settings dialog) were fixed and reverified before packaging.
+- Physical MatePad verification of `0.8.0-alpha` has NOT been executed yet and awaits user testing (see `docs/experience-0.8.0-matepad-checklist.md`).
+
 ## Routed HTML 0.7.0 MVP (2026-12-13)
 
 - Scope: declarative routed-HTML adapter, controlled bidirectional navigation, route-scoped body annotations and progress, backup v2 with v1 reading, synthetic three-chapter coverage, and Android `0.7.0-alpha` code `3` metadata. Dexie remains v4 with nine tables; package, origin, sandbox, CSP, native bridge, permissions, and signing certificate are unchanged.

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'studyhtml-shell-';
-const CACHE_NAME = 'studyhtml-shell-v0.7.0-alpha-1';
+const CACHE_NAME = 'studyhtml-shell-v0.8.0-alpha-1';
 const SCOPE = new URL(self.registration.scope).pathname;
 
 function scopedUrl(path) {

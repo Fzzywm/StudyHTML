@@ -303,9 +303,14 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   const [bodyHistory, setBodyHistory] = useState<HistoryState>({ canUndo: false, canRedo: false });
   const [noteHistory, setNoteHistory] = useState<HistoryState>({ canUndo: false, canRedo: false });
   const [surface, setSurface] = useState<AnnotationSurface>('body');
-  const [tocOpen, setTocOpen] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
-  const [notesOpen, setNotesOpen] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
   const [wideLayout, setWideLayout] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const [tocOpen, setTocOpen] = useState(
+    () => window.matchMedia('(min-width: 1100px)').matches && Boolean(initialSettingsRef.current.defaultShowToc),
+  );
+  const [notesOpen, setNotesOpen] = useState(
+    () => window.matchMedia('(min-width: 1100px)').matches && Boolean(initialSettingsRef.current.defaultShowNotes),
+  );
+  const navStartedAtRef = useRef<number | null>(null);
   const [collapsedTocIds, setCollapsedTocIds] = useState<Set<string>>(() => new Set());
   const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
   const [clearBusy, setClearBusy] = useState(false);
@@ -392,6 +397,8 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
             size: initialSettingsRef.current.size,
             eraserSize: initialSettingsRef.current.eraserSize,
             touchDraw: initialSettingsRef.current.touchDraw,
+            penStraightLine: Boolean(initialSettingsRef.current.penStraightLine),
+            highlighterStraightLine: Boolean(initialSettingsRef.current.highlighterStraightLine),
           },
         },
       });
@@ -568,6 +575,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     bodyStrokesRef.current = next;
     void performWrite(() => onStrokesCommit(valid)).then((saved) => {
       if (saved) {
+        diagnostics?.count('hw-save-ok', valid.length);
         const persisted = valid.filter((stroke) => recordPersistedStrokeVersion(stroke.id, mutation));
         persistedBodyStrokesRef.current = mergeStrokes(persistedBodyStrokesRef.current, persisted);
         if (rollback) {
@@ -577,6 +585,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           });
         }
       } else {
+        diagnostics?.count('hw-save-fail', valid.length);
         const failedIds = currentStrokeIds(ids, mutation);
         if (failedIds.length) rollbackBodyStrokes(failedIds, rollback);
         else if (rollback) {
@@ -661,6 +670,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
 
   const failRouteNavigation = useCallback((message: string) => {
     routeNavigationGenerationRef.current += 1;
+    navStartedAtRef.current = null;
     if (routeNavigationTimerRef.current) window.clearTimeout(routeNavigationTimerRef.current);
     routeNavigationTimerRef.current = null;
     pendingRouteRef.current = null;
@@ -701,6 +711,10 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     postToRuntime('RESTORE_PROGRESS', { scrollY: restore.scrollY, ratio: restore.ratio });
     initialProgressRestoredRef.current = true;
     postToRuntime('SET_MODE', { mode: settings.mode });
+    if (navStartedAtRef.current !== null) {
+      diagnostics?.recordDuration('nav-total', Math.max(0, performance.now() - navStartedAtRef.current));
+      navStartedAtRef.current = null;
+    }
     setSaveStatus(writeFailedRef.current ? 'error' : pendingWritesRef.current > 0 ? 'saving' : 'saved');
   }, [failRouteNavigation, postToRuntime, settings.mode]);
 
@@ -838,6 +852,8 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
           postToRuntime('SET_SIZE', { size: settings.size });
           postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
           postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
+          postToRuntime('SET_STRAIGHT_LINE', { tool: 'pen', enabled: Boolean(settings.penStraightLine) });
+          postToRuntime('SET_STRAIGHT_LINE', { tool: 'highlighter', enabled: Boolean(settings.highlighterStraightLine) });
           if (!nextRouting) {
             postToRuntime('LOAD_STROKES', { strokes: bodyStrokesRef.current });
             if (initialProgress) {
@@ -1039,7 +1055,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
         }
       }
     },
-    [commitBodyStrokes, completeRouteNavigation, deleteBodyStrokes, diagnostics, document.id, document.trust, failRouteNavigation, flushProgress, initialNavigationAnchor, initialProgress, onEnsureNotePages, performWrite, postToRuntime, requestRouteNavigation, revision.id, sessionId, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool],
+    [commitBodyStrokes, completeRouteNavigation, deleteBodyStrokes, diagnostics, document.id, document.trust, failRouteNavigation, flushProgress, initialNavigationAnchor, initialProgress, onEnsureNotePages, performWrite, postToRuntime, requestRouteNavigation, revision.id, sessionId, settings.color, settings.eraserSize, settings.highlighterStraightLine, settings.mode, settings.penStraightLine, settings.size, settings.touchDraw, settings.tool],
   );
 
   const handleRuntimeHello = useCallback((event: MessageEvent) => {
@@ -1157,8 +1173,10 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     const media = window.matchMedia('(min-width: 1100px)');
     const updateLayout = () => {
       setWideLayout(media.matches);
-      setTocOpen(media.matches);
-      setNotesOpen(media.matches);
+      if (!media.matches) {
+        setTocOpen(false);
+        setNotesOpen(false);
+      }
     };
     media.addEventListener('change', updateLayout);
     return () => media.removeEventListener('change', updateLayout);
@@ -1175,7 +1193,9 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
     postToRuntime('SET_SIZE', { size: settings.size });
     postToRuntime('SET_ERASER_SIZE', { size: settings.eraserSize });
     postToRuntime('SET_TOUCH_DRAW', { enabled: settings.touchDraw });
-  }, [document.trust, postToRuntime, ready, routeReady, settings.color, settings.eraserSize, settings.mode, settings.size, settings.touchDraw, settings.tool]);
+    postToRuntime('SET_STRAIGHT_LINE', { tool: 'pen', enabled: Boolean(settings.penStraightLine) });
+    postToRuntime('SET_STRAIGHT_LINE', { tool: 'highlighter', enabled: Boolean(settings.highlighterStraightLine) });
+  }, [document.trust, postToRuntime, ready, routeReady, settings.color, settings.eraserSize, settings.highlighterStraightLine, settings.mode, settings.penStraightLine, settings.size, settings.touchDraw, settings.tool]);
 
   useEffect(() => {
     if (!ready || !navigationRequest || navigationRequest.anchorId === 'document') return;
@@ -1557,6 +1577,7 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
   }
 
   function navigateTo(id: string) {
+    const clickAt = diagnostics?.isRecording() ? performance.now() : null;
     if (routingRef.current) {
       if (document.trust !== 'interactive') {
         setRuntimeError('安全阅读模式不执行教材脚本，动态导航不可用。');
@@ -1567,12 +1588,31 @@ export const ReaderPage = forwardRef<ReaderPageHandle, ReaderPageProps>(function
         setRuntimeError('目录项没有有效的动态路由归属。');
         return;
       }
+      if (
+        routeReadyRef.current &&
+        !pendingRouteRef.current &&
+        activeRouteIdRef.current === item.routeId
+      ) {
+        diagnostics?.count('nav-deduped');
+        if (!wideLayout) setTocOpen(false);
+        return;
+      }
+      if (clickAt !== null) {
+        navStartedAtRef.current = clickAt;
+        diagnostics?.recordDuration('nav-click-to-send', Math.max(0, performance.now() - clickAt));
+      }
       void requestRouteNavigation(item.routeId, item.id, item.targetId);
       if (!wideLayout) setTocOpen(false);
       return;
     }
     postToRuntime('NAVIGATE', { id });
-    setActiveAnchor(id);
+    if (clickAt !== null) {
+      diagnostics?.recordDuration('nav-click-to-send', Math.max(0, performance.now() - clickAt));
+    }
+    if (activeAnchorRef.current !== id) {
+      activeAnchorRef.current = id;
+      setActiveAnchor(id);
+    }
     if (!wideLayout) setTocOpen(false);
   }
 

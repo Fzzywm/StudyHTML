@@ -37,7 +37,7 @@ describe('collectDiagnosticEnvironment', () => {
     const environment = await collectDiagnosticEnvironment();
 
     expect(environment).toMatchObject({
-      appVersion: '0.7.0-alpha',
+      appVersion: '0.8.0-alpha',
       buildId: expect.any(String),
       viewport: { width: 1280, height: 800, devicePixelRatio: 2 },
       online: false,

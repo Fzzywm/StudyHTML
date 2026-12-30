@@ -6,6 +6,6 @@ describe('build identity', () => {
   it('exposes a non-empty build id and candidate version', () => {
     expect(BUILD_ID.length).toBeGreaterThan(0);
     expect(BUILD_ID).toMatch(/^(?:[0-9a-f]{7,}(?:-dirty)?-[0-9a-f]{12}|unknown)$/);
-    expect(APP_VERSION).toBe('0.7.0-alpha');
+    expect(APP_VERSION).toBe('0.8.0-alpha');
   });
 });

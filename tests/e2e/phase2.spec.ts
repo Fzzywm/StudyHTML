@@ -224,6 +224,7 @@ test('reader toggles adaptive layout and resizes the notes panel', async ({ page
   await expect(page.getByTestId('reader-page')).toHaveClass(/adaptive/);
   await expect(page.getByRole('button', { name: '自适应', exact: true })).toBeVisible();
 
+  await openNotesIfDrawer(page);
   const notesPanel = page.getByTestId('notes-panel');
   const before = (await notesPanel.boundingBox())!;
   const resizer = page.getByRole('separator', { name: '调整笔记栏宽度' });

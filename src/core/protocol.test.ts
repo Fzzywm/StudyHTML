@@ -37,6 +37,38 @@ describe('reader protocol', () => {
     ).toBe(true);
   });
 
+  it('validates SET_STRAIGHT_LINE only for pen and highlighter with boolean enabled', () => {
+    const sessionId = createSession();
+    expect(
+      isProtocolMessage(
+        { v: 1, sessionId, type: 'SET_STRAIGHT_LINE', payload: { tool: 'pen', enabled: true } },
+        sessionId,
+        ['SET_STRAIGHT_LINE'],
+      ),
+    ).toBe(true);
+    expect(
+      isProtocolMessage(
+        { v: 1, sessionId, type: 'SET_STRAIGHT_LINE', payload: { tool: 'highlighter', enabled: false } },
+        sessionId,
+        ['SET_STRAIGHT_LINE'],
+      ),
+    ).toBe(true);
+    expect(
+      isProtocolMessage(
+        { v: 1, sessionId, type: 'SET_STRAIGHT_LINE', payload: { tool: 'eraser', enabled: true } },
+        sessionId,
+        ['SET_STRAIGHT_LINE'],
+      ),
+    ).toBe(false);
+    expect(
+      isProtocolMessage(
+        { v: 1, sessionId, type: 'SET_STRAIGHT_LINE', payload: { tool: 'pen', enabled: 'yes' } },
+        sessionId,
+        ['SET_STRAIGHT_LINE'],
+      ),
+    ).toBe(false);
+  });
+
   it('rejects a message from another session', () => {
     const sessionId = createSession();
     expect(

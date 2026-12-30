@@ -14,8 +14,10 @@ import {
   appendPointerSamples,
   captureNotePoint,
   hitsMappedStroke,
+  isStraightLineEnabled,
   pressureOrFallback,
   StrokeHistory,
+  updateStraightLinePoints,
 } from '../runtime/handwriting-core.js';
 import type { HistoryRollback } from '../runtime/handwriting-core.js';
 import type { DiagnosticsRecorder } from '../diagnostics/recorder';
@@ -48,6 +50,7 @@ interface ActiveDraw {
   stroke: Stroke;
   pointerId: number;
   element: SVGSVGElement;
+  straightLine: boolean;
 }
 
 interface ActiveErase {
@@ -352,7 +355,12 @@ export const NoteCanvas = forwardRef<NoteCanvasHandle, NoteCanvasProps>(function
       createdAt: now,
       updatedAt: now,
     };
-    activeRef.current = { stroke, pointerId: event.pointerId, element: event.currentTarget };
+    activeRef.current = {
+      stroke,
+      pointerId: event.pointerId,
+      element: event.currentTarget,
+      straightLine: isStraightLineEnabled(settings, settings.tool),
+    };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -376,7 +384,11 @@ export const NoteCanvas = forwardRef<NoteCanvasHandle, NoteCanvasProps>(function
     const active = activeRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
     event.preventDefault();
-    appendPointerSamples(active.stroke.points, event.nativeEvent, (sample) => logicalPoint(sample));
+    if (active.straightLine) {
+      updateStraightLinePoints(active.stroke.points, logicalPoint(event.nativeEvent));
+    } else {
+      appendPointerSamples(active.stroke.points, event.nativeEvent, (sample) => logicalPoint(sample));
+    }
     scheduleDraftRender();
   }
 
@@ -410,9 +422,13 @@ export const NoteCanvas = forwardRef<NoteCanvasHandle, NoteCanvasProps>(function
     diagnostics?.endScope('handwriting');
     if (cancelled) return;
     const finalPoint = logicalPoint(event.nativeEvent);
-    const lastPoint = active.stroke.points[active.stroke.points.length - 1];
-    if (Math.abs(finalPoint.x - lastPoint.x) + Math.abs(finalPoint.y - lastPoint.y) > 0.01) {
-      active.stroke.points.push(finalPoint);
+    if (active.straightLine) {
+      updateStraightLinePoints(active.stroke.points, finalPoint);
+    } else {
+      const lastPoint = active.stroke.points[active.stroke.points.length - 1];
+      if (Math.abs(finalPoint.x - lastPoint.x) + Math.abs(finalPoint.y - lastPoint.y) > 0.01) {
+        active.stroke.points.push(finalPoint);
+      }
     }
     active.stroke.updatedAt = new Date().toISOString();
     historyRef.current!.add(active.stroke);

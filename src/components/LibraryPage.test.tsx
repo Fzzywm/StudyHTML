@@ -66,7 +66,7 @@ describe('LibraryPage', () => {
   it('shows the release version on the initial page', () => {
     renderLibrary([]);
 
-    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.7.0-alpha');
+    expect(screen.getByTestId('app-version')).toHaveTextContent('版本 0.8.0-alpha');
   });
 
   it('opens diagnostics only through the explicit entry', () => {
@@ -76,6 +76,37 @@ describe('LibraryPage', () => {
     expect(screen.queryByRole('dialog', { name: '真机诊断' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('open-diagnostics'));
     expect(openDiagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens global reader settings with both sidebar defaults off and updates them independently', () => {
+    const onSettingsChange = vi.fn();
+    renderLibrary([], {
+      settings: {
+        mode: 'read',
+        tool: 'pen',
+        color: '#b03a2e',
+        size: 3,
+        eraserSize: 32,
+        touchDraw: false,
+        notesWidth: 360,
+        showToc: true,
+        showNotes: true,
+        layout: 'fixed',
+      },
+      onSettingsChange,
+    });
+
+    fireEvent.click(screen.getByTestId('open-settings'));
+    expect(screen.getByRole('dialog', { name: '阅读器设置' })).toBeInTheDocument();
+    const tocSwitch = screen.getByTestId('setting-default-show-toc');
+    const notesSwitch = screen.getByTestId('setting-default-show-notes');
+    expect(tocSwitch).not.toBeChecked();
+    expect(notesSwitch).not.toBeChecked();
+
+    fireEvent.click(tocSwitch);
+    expect(onSettingsChange).toHaveBeenCalledWith({ defaultShowToc: true });
+    fireEvent.click(notesSwitch);
+    expect(onSettingsChange).toHaveBeenCalledWith({ defaultShowNotes: true });
   });
 
   it('uses platform file requests instead of hidden Web inputs when provided', () => {

@@ -8,7 +8,7 @@ Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件�
 
 本仓库是经过隐私清理的独立源码快照，不继承原始开发历史，也不包含私人教材、笔记、诊断原始数据、签名材料或 APK。原始基线、排除范围和维护边界见 [私有托管说明](docs/hosting.md)。
 
-当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android 当前交付候选：`0.7.0-alpha`，包名 `com.studyhtml.app`，version code `3`；用户已验收的 `0.6.1-alpha` 保持 code `2`，历史 `0.6.0-alpha` 保持 code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
+当前 Web/PWA 候选版本：`0.5.3-dev`，尚未正式发布。Android 当前交付候选：`0.8.0-alpha`，包名 `com.studyhtml.app`，version code `4`；此前 `0.7.0-alpha` 保持 code `3`，用户已验收的 `0.6.1-alpha` 保持 code `2`，历史 `0.6.0-alpha` 保持 code `1`。资料库页眉会显示小字版本号，用于确认部署页面或 APK 是预期构建；诊断报告还会记录源码指纹构建标识、runtime 版本、已加载资源哈希和 Service Worker 状态。
 
 `0.5.2` 主要优化阅读器性能：双侧栏同时收起时 iframe 占满可用宽度；阅读模式按需创建手写层；打开已有资料复用内存中的预处理模板；大型内联 MathJax 在阅读器就绪后启动；滚动进度直接更新进度条；笔记草稿按动画帧合并渲染。这些优化不改变隔离模型、Dexie v4 数据结构或本地存储内容。
 
@@ -19,6 +19,19 @@ Android `0.6.0-alpha` 已完成里程碑 C 独立源码/APK 审查（有条件�
 `0.6.1-alpha` 将资料删除、非当前版本删除、正文批注清空和独立笔记当前页清空改为可信 React 确认弹窗，避免 Android WebView 未配置 `WebChromeClient` 时抑制 `window.confirm`。弹窗支持取消、关闭、Esc 和 Android 返回键；确认后重新校验目标快照，忙碌期间禁止重复提交，失败时显示错误并允许重试。清空批注保留撤销，并在删除前排空待保存写入、取消活动笔划，防止残留保存回写。正文清空还通过显式回执确认取消完成，只清除已成功持久化删除的目标笔迹，保留并发新增笔迹和草稿。
 
 `0.7.0-alpha` 新增显式声明的动态路由教材适配。教材通过静态 JSON 清单提供章节目录，StudyHTML 与教材自身目录双向导航，正文笔画按路由隔离，重启后恢复最后路由及阅读位置。未声明协议的连续文档继续使用原适配器；无效 routed 清单明确失败，不回退到可能错位的普通阅读。协议、适配指南和合成样本见 [动态路由协议](docs/routed-html-protocol.md)、[适配指南](docs/routed-html-adaptation-guide.md) 和 `tests/fixtures/routed.html`。
+
+`0.8.0-alpha` 面向实际学习体验与手写系统完善：
+- **标题栏防穿透裁剪**：基于缓存的固定/粘性标题栏与显式 `[data-studyhtml-occluder]` 区域，对正文 SVG 笔迹层（含活动草稿与已提交笔迹）进行矢量 `clipPath`（不透明）或 `mask`（半透明）遮挡，滚回可见区域后完整恢复，不修改或删除已保存笔迹。
+- **特殊正文区域书写与诊断增强**：将 SVG 子节点与 MathJax 公式收敛到可见宿主锚点，动态路由模式下支持从非 ASCII/无效内层 `id` 向上回退到合法锚点；全模式尊重 `[data-studyhtml-no-annotation]`；新增轻量有界的手写拒绝原因计数与保存结果计数（诊断默认关闭，不记录正文或笔迹坐标）。
+- **目录导航性能优化**：大型连续文档远距离跳转改用即时跳转（`auto`），保留短距离平滑滚动；相同路由重复点击去重，跳过空覆盖层重绘，并新增目录导航各阶段计时诊断。
+- **普通笔与荧光笔直线模式**：工具栏新增直线模式开关，普通笔与荧光笔各自独立记忆（默认均为自由手写），正文与独立笔记页共享 2 点直线几何逻辑，完全兼容橡皮擦、撤销、重做、清空、备份与动态路由隔离。
+- **左右侧边栏全局默认设置**：在资料库“设置”弹窗中提供左侧章节目录与右侧独立笔记的默认展开开关，默认均为关闭；阅读会话内手动开关不会改变全局默认，升级后旧版设置默认收起。
+
+## 许可证与隐私说明
+
+- **许可证状态**：本仓库当前未附带正式开源 `LICENSE` 文件，未授予第三方额外的开源使用许可。后续如确认开源协议将单独发布。
+- **第三方依赖**：Web 运行时依赖包括 React 19（MIT）、Dexie 4（Apache-2.0）、lucide-react（ISC）；开发工具与构建依赖主要为 MIT / Apache-2.0 / ISC / BSD 许可（`caniuse-lite` 为 CC-BY-4.0）。Android 依赖为 AndroidX Activity / WebKit 与 Kotlin Coroutines（Apache-2.0）。注：`android/app/build.gradle.kts` 打包时排除了 `META-INF/LICENSE*` 与 `META-INF/NOTICE*`。
+- **隐私声明**：本仓库不包含任何私人教材、真实学习笔记、真实备份、真实诊断记录、个人截图、签名密钥或凭据。公开测试仅使用完全合成的 HTML 样本。
 
 ## 环境要求
 
@@ -48,14 +61,14 @@ npm run build
 
 ## Android Alpha
 
-当前交付目标为 `artifacts/android/StudyHTML-0.7.0-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.7.0-alpha`，version code 为 `3`。原 `StudyHTML-0.6.0-alpha.apk` 和 `StudyHTML-0.6.1-alpha.apk` 保留不覆盖。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
+当前交付目标为 `artifacts/android/StudyHTML-0.8.0-alpha.apk`。它打包全部 Web 资源，首次安装后可离线启动；包名为 `com.studyhtml.app`，version name 为 `0.8.0-alpha`，version code 为 `4`。原 `StudyHTML-0.6.0-alpha.apk`、`StudyHTML-0.6.1-alpha.apk` 和 `StudyHTML-0.7.0-alpha.apk` 保留不覆盖。签名证书 SHA-256 为 `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`，私钥和密码不进入 Git、APK 或审查包。
 
-以下命令用于已授权的 `0.7.0-alpha` 动态路由 MVP。构建前必须提交全部源码和文档，使用原长期签名，并保留 `0.6.0-alpha`、`0.6.1-alpha` APK 与 sidecar。
+以下命令用于 `0.8.0-alpha` 构建与校验。构建前必须提交全部源码和文档，使用原长期签名：
 
 ```powershell
-.\scripts\build-android.ps1 -VersionCode 3
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.7.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
-adb install -r .\artifacts\android\StudyHTML-0.7.0-alpha.apk
+.\scripts\build-android.ps1 -VersionCode 4
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.8.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
+adb install -r .\artifacts\android\StudyHTML-0.8.0-alpha.apk
 ```
 
 APK 与 PWA 可并存，但两者 IndexedDB 存储独立。从 PWA 迁移时，先在 Web/PWA 导出“备份 JSON”，再在 APK 中使用“恢复备份”。0.7.0-alpha 导出备份版本 2，并继续读取旧版版本 1；旧版会明确拒绝版本 2，不会静默丢失路由字段。备份保留原始 HTML、文档和 revision、锚点、正文矢量笔迹、独立笔记、复习状态、阅读进度和现有格式支持的设置。覆盖更新必须保持相同包名和签名，并提高 version code；不要通过卸载来绕过更新失败，否则会删除本地数据。

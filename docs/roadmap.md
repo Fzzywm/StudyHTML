@@ -1,6 +1,6 @@
 # StudyHTML Roadmap
 
-Last updated: 2026-12-13
+Last updated: 2026-12-30
 
 | Milestone | Scope | State | Exit Condition |
 | --- | --- | --- | --- |
@@ -10,8 +10,9 @@ Last updated: 2026-12-13
 | C | Independent Android APK and platform adapter | Complete; ChatGPT independent source/APK review returned a conditional pass | Accepted source `d2b6a9935b4a6c63b7d54e99801c37c6a69c5635`, build `d2b6a99-43da4d445027` |
 | D | MatePad installation, offline, migration, export, and update acceptance | Conditional pass for personal daily trial on 2026-12-10; 16/17 items complete, one accepted experience limitation | Physical results and diagnostic review recorded; not public stable-release acceptance |
 | Maintenance 0.6.1 | Replace suppressed JavaScript confirmations and close the runtime cancellation/targeted-clear finding | Local delivery complete; user reported normal MatePad physical verification on 2026-12-13; incremental independent review remains separate | Signed `0.6.1-alpha` code `2` from `9fadf2a`, focused regression, final APK verification, small incremental review material |
-| Routed HTML 0.7.0 | Declarative dynamic-routing adapter, bidirectional navigation, route-scoped annotations, progress and backup compatibility | Implementation and automated regression complete on `codex/routed-html-0.7.0`; final build/review delivery in progress | `0.7.0-alpha` code `3`, synthetic three-chapter fixture, full regression, signed APK, protocol and adaptation docs; then stop for review and MatePad acceptance |
-| Current | Authorized routed-HTML MVP | Automated verification complete; final signed build and review packaging remain | Stop after `0.7.0-alpha` delivery for independent review and MatePad acceptance |
+| Routed HTML 0.7.0 | Declarative dynamic-routing adapter, bidirectional navigation, route-scoped annotations, progress and backup compatibility | Delivered locally at `5f3e51c` / docs `62b2fec`, code `3` | `0.7.0-alpha` code `3`, synthetic three-chapter fixture, full regression, signed APK, protocol and adaptation docs |
+| Experience 0.8.0 | Header occlusion clipping, special-region handwriting & diagnostics, nav perf optimization, straight-line mode, default-closed sidebar settings, GitHub public sync | Implementation, automated verification, and independent code review complete on `codex/experience-0.8.0`; building signed APK and syncing GitHub | `0.8.0-alpha` code `4`, signed APK, review ZIP, privacy audit, GitHub public pre-release; MatePad acceptance pending |
+| Current | StudyHTML `0.8.0-alpha` release | Delivering signed candidate and syncing GitHub | Wait for user MatePad acceptance after delivery |
 | Later | Evidence-driven optimization or native expansion | Deferred | New task book based on real APP diagnostics and explicit authorization |
 
 ## Milestone B Acceptance

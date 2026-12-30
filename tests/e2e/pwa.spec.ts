@@ -219,7 +219,7 @@ test('a new cache version waits for confirmation and preserves IndexedDB across 
   expect(before).toEqual({ documents: 1, strokes: 1 });
 
   const original = await readFile(swPath, 'utf8');
-  const updated = original.replace('studyhtml-shell-v0.7.0-alpha-1', 'studyhtml-shell-v0.7.0-alpha-2');
+  const updated = original.replace('studyhtml-shell-v0.8.0-alpha-1', 'studyhtml-shell-v0.8.0-alpha-2');
   expect(updated).not.toBe(original);
   try {
     await writeFile(swPath, updated, 'utf8');
@@ -241,8 +241,8 @@ test('a new cache version waits for confirmation and preserves IndexedDB across 
     await expect(page.getByRole('heading', { name: '资料库' })).toBeVisible();
     await waitForActiveWorker(page);
     expect(await databaseCounts(page)).toEqual(before);
-    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.7.0-alpha-2'))).toBe(true);
-    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.7.0-alpha-1'))).toBe(false);
+    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.8.0-alpha-2'))).toBe(true);
+    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.8.0-alpha-1'))).toBe(false);
 
     await page.getByRole('button', { name: 'PWA Private Notes', exact: true }).click();
     await expect(page.getByTestId('reader-status')).toContainText('已保存');
@@ -264,7 +264,7 @@ test('update flushes a pending stroke and the latest scroll progress before relo
   await waitForActiveWorker(page);
 
   const original = await readFile(swPath, 'utf8');
-  const updated = original.replace('studyhtml-shell-v0.7.0-alpha-1', 'studyhtml-shell-v0.7.0-alpha-2');
+  const updated = original.replace('studyhtml-shell-v0.8.0-alpha-1', 'studyhtml-shell-v0.8.0-alpha-2');
   expect(updated).not.toBe(original);
   try {
     await writeFile(swPath, updated, 'utf8');
@@ -309,7 +309,7 @@ test('failed final save cancels the update and keeps the active shell cache inta
   expect(before).toContain('<div id="root"></div>');
 
   const original = await readFile(swPath, 'utf8');
-  const updated = original.replace('studyhtml-shell-v0.7.0-alpha-1', 'studyhtml-shell-v0.7.0-alpha-2');
+  const updated = original.replace('studyhtml-shell-v0.8.0-alpha-1', 'studyhtml-shell-v0.8.0-alpha-2');
   expect(updated).not.toBe(original);
   try {
     await writeFile(swPath, updated, 'utf8');
@@ -318,8 +318,8 @@ test('failed final save cancels the update and keeps the active shell cache inta
       await registration?.update();
     });
     await expect(page.getByTestId('pwa-notice')).toContainText('发现新版本');
-    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.7.0-alpha-2'))).toBe(true);
-    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.7.0-alpha-1'))).toBe(true);
+    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.8.0-alpha-2'))).toBe(true);
+    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.8.0-alpha-1'))).toBe(true);
     expect(await cachedShell()).toBe(before);
 
     await page.getByRole('button', { name: '笔色 #1a4d8f' }).click();
@@ -329,7 +329,7 @@ test('failed final save cancels the update and keeps the active shell cache inta
     await expect(page.getByTestId('pwa-update')).toHaveText('保存并更新');
     await expect(page.getByTestId('pwa-update')).toBeEnabled();
     expect(await cachedShell()).toBe(before);
-    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.7.0-alpha-1'))).toBe(true);
+    expect((await cacheEntries(page)).some((entry) => entry.cache.includes('v0.8.0-alpha-1'))).toBe(true);
   } finally {
     await writeFile(swPath, original, 'utf8');
   }
@@ -344,7 +344,7 @@ test('LAN HTTP remains usable when Service Worker is unavailable', async ({ page
   await page.goto(`http://${address}:4173/`);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   expect(await page.evaluate(() => 'serviceWorker' in navigator)).toBe(false);
-  await expect(page.getByTestId('app-version')).toHaveText('版本 0.7.0-alpha');
+  await expect(page.getByTestId('app-version')).toHaveText('版本 0.8.0-alpha');
   await expect(page.getByTestId('pwa-notice')).toContainText('离线缓存不可用');
 
   await page.getByTestId('file-input').setInputFiles({
@@ -367,12 +367,17 @@ test('LAN HTTP remains usable when Service Worker is unavailable', async ({ page
 test('coarse-pointer reader controls provide 44 pixel touch targets', async ({ page }) => {
   test.skip(!test.info().project.use.hasTouch, 'Touch-target sizing applies to touch-enabled tablet contexts.');
   await importPrivateDocument(page);
+  if (await page.getByTestId('toggle-notes').getAttribute('aria-expanded') === 'false') {
+    await page.getByTestId('toggle-notes').click();
+  }
+  await expect(page.getByTestId('notes-panel')).toBeVisible();
 
   for (const selector of [
     '[data-testid="toggle-toc"]',
     '[data-testid="toggle-notes"]',
     '[data-testid="mode-write"]',
     '[data-testid="tool-pen"]',
+    '[data-testid="toggle-straight-line"]',
     '.color-swatch',
     '.note-page-picker select',
   ]) {
@@ -383,6 +388,9 @@ test('coarse-pointer reader controls provide 44 pixel touch targets', async ({ p
   }
 
   await page.setViewportSize({ width: 1194, height: 834 });
+  if (await page.getByTestId('toggle-notes').getAttribute('aria-expanded') === 'false') {
+    await page.getByTestId('toggle-notes').click();
+  }
   const resizerBox = await page.getByRole('separator', { name: '调整笔记栏宽度' }).boundingBox();
   expect(resizerBox).not.toBeNull();
   expect(resizerBox!.width).toBeGreaterThanOrEqual(44);

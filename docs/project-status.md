@@ -1,6 +1,6 @@
 # StudyHTML Project Status
 
-Last updated: 2026-12-13
+Last updated: 2026-12-30
 
 ## Current Facts
 
@@ -8,8 +8,8 @@ Last updated: 2026-12-13
 | --- | --- |
 | Product | StudyHTML local-first HTML notebook reader |
 | Web/PWA candidate | `0.5.3-dev`, unreleased |
-| Android alpha | `0.7.0-alpha` routed-HTML MVP in development, target version code `3`; user-accepted `0.6.1-alpha` remains code `2` |
-| Current branch | `codex/routed-html-0.7.0`; hosted `main` is `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` |
+| Android alpha | `0.8.0-alpha` experience-optimization candidate (target version code `4`); `0.7.0-alpha` remains code `3`; user-accepted `0.6.1-alpha` remains code `2` |
+| Current branch | `codex/experience-0.8.0`, created from `0.7.0-alpha` docs HEAD `62b2fec` (source `5f3e51c`) |
 | Maintenance APK source | `9fadf2a20398137c423a538864e8f8d36811b55b` |
 | Maintenance build identity | `9fadf2a-bad0eb181172` |
 | v0.5.2 baseline | `cdba316` |
@@ -31,7 +31,7 @@ Last updated: 2026-12-13
 | Android package / version | `com.studyhtml.app` / `0.6.0-alpha`, final version code `1` |
 | Android local origin | `https://appassets.androidplatform.net/assets/www/index.html` |
 | Android signing certificate SHA-256 | `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380` |
-| GitHub private repository | `https://github.com/Fzzywm/StudyHTML`; no maintenance push authorized |
+| GitHub repository | `https://github.com/Fzzywm/StudyHTML` (default sync enabled under `AGENTS.md` Section 14) |
 
 ## Completed And Verified
 

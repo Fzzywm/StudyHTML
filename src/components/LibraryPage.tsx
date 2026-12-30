@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Activity,
@@ -16,6 +16,7 @@ import {
   Pencil,
   RotateCcw,
   Search,
+  Settings,
   ShieldCheck,
   Star,
   Trash2,
@@ -23,7 +24,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { DocumentRevisionSummary, LibraryDocument } from '../core/types';
+import type { DocumentRevisionSummary, LibraryDocument, ReaderSettings } from '../core/types';
 import { APP_VERSION } from '../version';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -56,6 +57,8 @@ interface LibraryPageProps {
   onDeleteRevision: (documentId: string, revisionId: string) => Promise<void>;
   pwaNotice?: ReactNode;
   onOpenDiagnostics?: () => void;
+  settings?: ReaderSettings;
+  onSettingsChange?: (patch: Partial<ReaderSettings>) => void;
 }
 
 type LibraryFilter = 'all' | 'recent' | 'favorite' | 'review';
@@ -115,6 +118,8 @@ export function LibraryPage({
   onDeleteRevision,
   pwaNotice,
   onOpenDiagnostics,
+  settings,
+  onSettingsChange,
 }: LibraryPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
@@ -132,7 +137,17 @@ export function LibraryPage({
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const deleteBusyRef = useRef(false);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen]);
   const transferBusy = backupBusy || restoreBusy;
   const managing = useMemo(
     () => documents.find((document) => document.id === managingId) || null,
@@ -291,6 +306,17 @@ export function LibraryPage({
               >
                 <Activity size={18} />
                 诊断
+              </button>
+            )}
+            {onSettingsChange && (
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="open-settings"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings size={18} />
+                设置
               </button>
             )}
             <button
@@ -662,6 +688,66 @@ export function LibraryPage({
                 </div>
               )}
             </section>
+          </section>
+        </div>
+      )}
+
+      {settingsOpen && onSettingsChange && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSettingsOpen(false);
+          }}
+        >
+          <section
+            className="trust-dialog settings-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+          >
+            <button
+              type="button"
+              className="icon-button dialog-close"
+              aria-label="关闭设置"
+              onClick={() => setSettingsOpen(false)}
+            >
+              <X size={19} />
+            </button>
+            <div className="dialog-icon"><Settings size={24} /></div>
+            <h2 id="settings-title">阅读器设置</h2>
+            <p className="dialog-file-name">以下设置仅影响新进入教材时的初始侧栏状态；阅读会话内手动展开或收起不会修改全局默认设置。</p>
+            <div className="settings-list">
+              <label className="settings-toggle-row">
+                <span className="settings-toggle-text">
+                  <strong>打开教材时默认展开左侧章节目录</strong>
+                  <small>适用于连续文档及动态路由教材；窄屏或竖屏下仍以抽屉按需打开。</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  data-testid="setting-default-show-toc"
+                  checked={Boolean(settings?.defaultShowToc)}
+                  onChange={(event) => onSettingsChange({ defaultShowToc: event.target.checked })}
+                />
+              </label>
+              <label className="settings-toggle-row">
+                <span className="settings-toggle-text">
+                  <strong>打开教材时默认展开右侧独立笔记</strong>
+                  <small>默认关闭以提供更大的正文阅读空间，随时可通过右上角按钮展开。</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  data-testid="setting-default-show-notes"
+                  checked={Boolean(settings?.defaultShowNotes)}
+                  onChange={(event) => onSettingsChange({ defaultShowNotes: event.target.checked })}
+                />
+              </label>
+            </div>
+            <div className="confirm-actions">
+              <button type="button" className="primary-button" onClick={() => setSettingsOpen(false)}>完成</button>
+            </div>
           </section>
         </div>
       )}

@@ -93,3 +93,12 @@ export function acceptsPointer(
   event: PointerEvent,
   settings: { mode: 'read' | 'write' | 'smart'; touchDraw: boolean },
 ): boolean;
+export function isStraightLineEnabled(
+  settings: { penStraightLine?: boolean; highlighterStraightLine?: boolean },
+  tool: 'pen' | 'highlighter' | 'eraser',
+): boolean;
+export function updateStraightLinePoints(
+  points: StrokePoint[],
+  endPoint: StrokePoint,
+  epsilon?: number,
+): void;

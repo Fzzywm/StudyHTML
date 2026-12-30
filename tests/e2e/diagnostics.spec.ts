@@ -51,9 +51,9 @@ test('diagnostics captures medical import, runtime geometry, and sanitized timin
   const report = await exportDiagnostics(page);
   const eventNames = report.events.map((event) => event.name);
 
-  expect(report.environment.appVersion).toBe('0.7.0-alpha');
+  expect(report.environment.appVersion).toBe('0.8.0-alpha');
   expect(report.environment.buildId).not.toBe('dev');
-  expect(report.runtimeVersion).toContain('0.7.0-alpha-runtime');
+  expect(report.runtimeVersion).toContain('0.8.0-alpha-runtime');
   expect(eventNames).toEqual(expect.arrayContaining([
     'file-selected',
     'analysis-complete',
@@ -96,8 +96,12 @@ test('starting diagnostics in an open reader does not reload the iframe and reco
   await page.getByTestId('open-reader-diagnostics').click();
   await page.getByRole('button', { name: '开始记录' }).click();
   await page.getByRole('button', { name: '关闭诊断' }).click();
-  await page.getByTestId('toggle-toc').click();
-  await page.getByTestId('toggle-notes').click();
+  if (await page.getByTestId('toggle-toc').getAttribute('aria-expanded') === 'true') {
+    await page.getByTestId('toggle-toc').click();
+  }
+  if (await page.getByTestId('toggle-notes').getAttribute('aria-expanded') === 'true') {
+    await page.getByTestId('toggle-notes').click();
+  }
   await expect(page.getByTestId('toc-panel')).toBeHidden();
   await expect(page.getByTestId('notes-panel')).toBeHidden();
   await page.frameLocator('[data-testid="reader-frame"]').locator('body').evaluate(() => window.scrollTo(0, 600));

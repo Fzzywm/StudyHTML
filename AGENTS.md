@@ -63,17 +63,17 @@ Main source boundaries:
 - Keep one shared React/TypeScript/Vite reader core.
 - Platform capabilities must sit behind a narrow adapter boundary: file picker, import/export, lifecycle, updates, diagnostics, and storage.
 - The Android route is Kotlin/Java WebView plus AndroidX WebKit. The fixed package is `com.studyhtml.app`; the accepted `0.6.0-alpha` remains version code `1`; the fixed local page is `https://appassets.androidplatform.net/assets/www/index.html`; signing material remains local and untracked.
-- The user-accepted `0.6.1-alpha` remains version code `2`. The authorized `0.7.0-alpha` routed-HTML candidate targets version code `3` and keeps the same package, origin, Dexie v4/nine tables, offline policy, and long-term signing certificate.
+- The user-accepted `0.6.1-alpha` remains version code `2`. The `0.7.0-alpha` routed-HTML candidate remains version code `3`. The authorized `0.8.0-alpha` experience-optimization candidate targets version code `4` and keeps the same package, origin, Dexie v4/nine tables, offline policy, and long-term signing certificate.
 - The release certificate SHA-256 is `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`. The exact delivered APK SHA-256 and final source HEAD are recorded only in the ignored `artifacts/android/StudyHTML-0.6.0-alpha.json` sidecar.
 - The APP build must not register the Web deployment Service Worker.
 - Do not migrate IndexedDB to SQLite without new evidence and explicit authorization.
 
 ## 7. Git, Commits, And Tests
 
-- Current feature branch: `codex/routed-html-0.7.0`, created from documentation HEAD `c938479`; the accepted `0.6.1-alpha` APK source remains `9fadf2a20398137c423a538864e8f8d36811b55b`. Hosted `main` remains at `f44bfdea504036f9be4fa7b0102acf1f78b4f0d7` and must not be merged or pushed during this task.
+- Current feature branch: `codex/experience-0.8.0`, created from `0.7.0-alpha` documentation HEAD `62b2fec` (source `5f3e51c`). Accepted `0.6.1-alpha` APK source remains `9fadf2a20398137c423a538864e8f8d36811b55b`.
 - v0.5.2 baseline: `cdba316`; milestone A: `e311144`.
 - B.1 final HEAD: `b81b0bb`; B.1 build identity: `b81b0bb-3881febd0501`.
-- Do not merge to `main`, push, create remote PRs, reset destructively, delete baselines, or overwrite unrelated user changes.
+- Do not reset destructively, delete baselines, or overwrite unrelated user changes. Normal authorized development commits are synced to GitHub under Section 14 after passing required tests and privacy/security audits.
 - Commit related source, tests, and documentation together with a clear milestone message.
 - Required verification for authorized development completion:
 
@@ -85,8 +85,8 @@ npm.cmd run test:e2e -- --reporter=line
 npm.cmd run test:review
 git diff --check
 .\gradlew.bat -p android testDebugUnitTest assembleDebug
-.\scripts\build-android.ps1 -VersionCode 3
-.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.7.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
+.\scripts\build-android.ps1 -VersionCode 4
+.\scripts\verify-apk.ps1 -ApkPath .\artifacts\android\StudyHTML-0.8.0-alpha.apk -ExpectedCertificateSha256 bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380
 ```
 
 - Record exact counts, build identity, skipped tests, and unverified physical-device items in `docs/test-report.md`.
@@ -94,10 +94,10 @@ git diff --check
 
 ## 8. Forbidden High-Risk Operations
 
-- No destructive Git reset/clean.
+- No destructive Git reset/clean or force-pushing over valid remote history.
 - No deletion of user data, databases, baselines, or signing files.
-- No remote deployment, push, merge, or release without explicit user authorization.
-- No signing keys, passwords, API keys, private notes, or real databases in Git or review packages.
+- No remote deployment without explicit user authorization. GitHub sync and pre-release publishing follow Section 14 after required tests and privacy/security audits.
+- No signing keys, passwords, API keys, private notes, real diagnostic files, screenshots, or real databases in Git, public Releases, or review packages.
 - No frozen performance rewrite, Canvas/WebGL migration, MathJax overhaul, full search, cloud sync, PDF export, or HarmonyOS NEXT implementation under the current authorization.
 
 ## 9. Build And Test Commands
@@ -173,3 +173,16 @@ Playwright uses the production `dist/` preview. Build before browser tests.
 - Record available actual elapsed time, parallel execution, and reasons for rework in the task report.
 - Internal review cannot replace ChatGPT external independent review.
 - All subsequent communication and delivery reports must use Chinese.
+
+## 14. Default GitHub Sync And Public Maintenance Rules
+
+1. `D:\StudyHTML-github` is the single official development workspace.
+2. The original workspace is kept solely as a historical archive; do not edit it for active development or perform bidirectional sync.
+3. Commit source, tests, and documentation to Git after normal authorized development completes.
+4. After completing required tests and the privacy/security audit, sync the completed version to GitHub (`https://github.com/Fzzywm/StudyHTML`) by default without re-asking the user each time.
+5. When a new version satisfies release conditions (verified tests, signed APK, checksum, and privacy audit), create a corresponding pre-release GitHub Release (e.g., `alpha`/`beta`).
+6. Never claim a version passed user physical-device acceptance before actual user verification.
+7. Private textbooks, learning data, real notes/backups, diagnostic recordings, personal screenshots, signing keys, and credentials must never enter the public repository, Git history, or Release assets.
+8. Do not force-push, delete remote history, or overwrite valid existing commits without explicit authorization.
+9. When encountering security, permission, or data-protection issues, stop only the risky operation and continue all other safely executable work.
+10. Explicit new user instructions in future tasks take precedence over these default rules.

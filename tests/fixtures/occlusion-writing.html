@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>遮挡与特殊区域手写合成测试教材</title>
+    <style>
+      body {
+        margin: 0;
+        font: 16px/1.7 system-ui, -apple-system, sans-serif;
+        color: #1f2933;
+        background: #f5f7fa;
+      }
+      .fixed-topbar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 56px;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        background: #1a4d8f;
+        color: #ffffff;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      }
+      .fixed-topbar button {
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        cursor: pointer;
+      }
+      .page-body {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 72px 24px 900px;
+      }
+      .sticky-banner {
+        position: sticky;
+        top: 56px;
+        z-index: 80;
+        padding: 12px 16px;
+        margin: 0 0 16px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font-weight: 700;
+      }
+      .card {
+        position: relative;
+        z-index: 2;
+        padding: 20px;
+        margin: 20px 0;
+        border: 1px solid #d9e0e6;
+        border-radius: 10px;
+        background: #ffffff;
+      }
+      .card-actions {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .no-annotation-zone {
+        padding: 16px;
+        margin: 20px 0;
+        border: 2px dashed #b03a2e;
+        border-radius: 8px;
+        background: #fdf0ee;
+      }
+      .media-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin: 20px 0;
+      }
+      svg.diagram, canvas.sim-canvas {
+        width: 100%;
+        height: 160px;
+        display: block;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #f8fafc;
+      }
+      img.inline-diagram {
+        width: 100%;
+        height: 120px;
+        display: block;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        object-fit: cover;
+      }
+      mjx-container {
+        display: block;
+        padding: 14px;
+        margin: 16px 0;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        background: #fffbeb;
+        font-family: Georgia, serif;
+        font-size: 20px;
+      }
+      .floating-chip {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        z-index: 90;
+        padding: 10px 14px;
+        border-radius: 999px;
+        background: #1e6b4f;
+        color: #fff;
+        font-size: 13px;
+      }
+      .spacer {
+        height: 1100px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="fixed-topbar" id="fixed-header">
+      <strong>固定标题栏（不透明）</strong>
+      <div>
+        <button type="button" id="header-action-btn">标题操作</button>
+        <output id="header-action-count">0</output>
+      </div>
+    </header>
+
+    <main class="page-body" id="study-main">
+      <div class="sticky-banner" id="sticky-header">粘性章节标题（不透明 sticky）</div>
+
+      <h1 id="heading-normal">第一章：普通正文与知识卡片</h1>
+      <p id="para-normal">这是一段普通正文，用于验证正文手写笔迹在滚动经过固定和粘性标题栏时不会穿透到标题栏前方，滚回可见区域后完整显示。</p>
+
+      <section class="card" id="card-with-controls">
+        <h2 id="card-title">包含交互按钮的知识卡片</h2>
+        <p id="card-text">在知识卡片的文字区域应该可以正常书写，卡片底部的按钮在阅读或智能模式下仍可正常点击。</p>
+        <div class="card-actions">
+          <button type="button" id="card-btn">卡片按钮</button>
+          <output id="card-btn-count">0</output>
+          <input type="text" id="card-input" placeholder="输入测试" aria-label="输入测试" />
+          <input type="range" id="card-slider" min="0" max="100" value="40" aria-label="滑块测试" />
+        </div>
+      </section>
+
+      <mjx-container id="formula-block" display="block">
+        <span id="formula-inner">E(t) = ∫ |x(t)|² dt</span>
+      </mjx-container>
+
+      <div class="media-grid">
+        <svg class="diagram" id="diagram-svg" viewBox="0 0 300 160" xmlns="http://www.w3.org/2000/svg">
+          <rect id="svg-bg" x="10" y="10" width="280" height="140" fill="#eaf1fb" stroke="#1a4d8f" stroke-width="2" />
+          <path id="svg-wave" d="M20,80 Q75,20 130,80 T240,80" fill="none" stroke="#b03a2e" stroke-width="3" />
+          <text id="svg-label" x="28" y="42" font-size="14" fill="#1f2933">SVG 图示区域</text>
+        </svg>
+        <canvas class="sim-canvas" id="diagram-canvas" width="300" height="160"></canvas>
+      </div>
+
+      <img
+        id="inline-img"
+        class="inline-diagram"
+        alt="合成内联图片"
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='120'%3E%3Crect width='600' height='120' fill='%23eef2f6'/%3E%3Ctext x='24' y='68' font-size='22' fill='%231a4d8f'%3EInline Image Test Area%3C/text%3E%3C/svg%3E"
+      />
+
+      <details id="collapsible-box" class="card">
+        <summary id="collapsible-summary">点击展开折叠内容</summary>
+        <p id="collapsible-body">折叠区域内部正文，展开后可以书写。</p>
+      </details>
+
+      <div class="no-annotation-zone" id="no-ann-zone" data-studyhtml-no-annotation>
+        <strong>显式禁止批注区域</strong>
+        <p id="no-ann-paragraph">该区域声明了 data-studyhtml-no-annotation，手写模式下应拒绝起笔。</p>
+      </div>
+
+      <div class="spacer"></div>
+      <h2 id="heading-bottom">第二章：底部滚动锚点</h2>
+      <p id="para-bottom">用于提供充足滚动高度。</p>
+    </main>
+
+    <div class="floating-chip" id="floating-chip">悬浮控件</div>
+
+    <script>
+      (function () {
+        var headerCount = 0;
+        var cardCount = 0;
+        var hBtn = document.getElementById('header-action-btn');
+        var hOut = document.getElementById('header-action-count');
+        if (hBtn && hOut) hBtn.addEventListener('click', function () { headerCount += 1; hOut.textContent = String(headerCount); });
+        var cBtn = document.getElementById('card-btn');
+        var cOut = document.getElementById('card-btn-count');
+        if (cBtn && cOut) cBtn.addEventListener('click', function () { cardCount += 1; cOut.textContent = String(cardCount); });
+        var canvas = document.getElementById('diagram-canvas');
+        if (canvas && canvas.getContext) {
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, 300, 160);
+          ctx.strokeStyle = '#1e6b4f';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(16, 120);
+          ctx.lineTo(150, 40);
+          ctx.lineTo(284, 100);
+          ctx.stroke();
+          ctx.fillStyle = '#1f2933';
+          ctx.font = '14px sans-serif';
+          ctx.fillText('Canvas 区域', 20, 30);
+        }
+      })();
+    </script>
+  </body>
+</html>

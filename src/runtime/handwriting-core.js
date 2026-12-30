@@ -117,6 +117,31 @@
     return settings.touchDraw;
   }
 
+  function isStraightLineEnabled(settings, tool) {
+    if (!settings) return false;
+    if (tool === 'pen') return Boolean(settings.penStraightLine);
+    if (tool === 'highlighter') return Boolean(settings.highlighterStraightLine);
+    return false;
+  }
+
+  function updateStraightLinePoints(points, endPoint, epsilon) {
+    var threshold = isFinite(epsilon) ? epsilon : 0.01;
+    if (!points.length) {
+      points.push(endPoint);
+      return;
+    }
+    var start = points[0];
+    var normalizedEnd = Object.assign({}, endPoint, { pressure: start.pressure });
+    var moved = Math.abs(normalizedEnd.x - start.x) + Math.abs(normalizedEnd.y - start.y) > threshold;
+    if (!moved) {
+      points.length = 1;
+      return;
+    }
+    if (points.length === 1) points.push(normalizedEnd);
+    else points[1] = normalizedEnd;
+    points.length = 2;
+  }
+
   function createHistoryInstanceId() {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
     return 'history-' + Date.now() + '-' + Math.random().toString(36).slice(2);
@@ -321,6 +346,8 @@
     distanceToSegment: distanceToSegment,
     hitsMappedStroke: hitsMappedStroke,
     acceptsPointer: acceptsPointer,
+    isStraightLineEnabled: isStraightLineEnabled,
+    updateStraightLinePoints: updateStraightLinePoints,
     StrokeHistory: StrokeHistory,
   };
 
@@ -341,5 +368,7 @@ export const mapNotePoint = handwriting.mapNotePoint;
 export const distanceToSegment = handwriting.distanceToSegment;
 export const hitsMappedStroke = handwriting.hitsMappedStroke;
 export const acceptsPointer = handwriting.acceptsPointer;
+export const isStraightLineEnabled = handwriting.isStraightLineEnabled;
+export const updateStraightLinePoints = handwriting.updateStraightLinePoints;
 export const StrokeHistory = handwriting.StrokeHistory;
 // STUDYHTML_RUNTIME_EXPORT_END

@@ -13,7 +13,7 @@
   var sessionId = bootstrap.sessionId;
   var documentId = bootstrap.documentId;
   var revisionId = bootstrap.revisionId;
-  var runtimeVersion = '0.7.0-alpha-runtime-1';
+  var runtimeVersion = '0.8.0-alpha-runtime-1';
   window.parent.postMessage({
     v: 1,
     type: 'STUDYHTML_HELLO',
@@ -39,6 +39,15 @@
   var activeErase = null;
   var updateLocked = false;
   var overlay = null;
+  var overlayDefs = null;
+  var overlayClipPath = null;
+  var overlayClipPathShape = null;
+  var overlayMask = null;
+  var overlayContent = null;
+  var occluderCandidates = [];
+  var activeOccluders = [];
+  var occlusionFrame = 0;
+  var lastOcclusionSignature = '';
   var overlayWidth = 0;
   var overlayHeight = 0;
   var draftGroup = null;
@@ -50,6 +59,7 @@
   var outline = [];
   var outlineOffsets = null;
   var outlineOffsetHeight = 0;
+  var navRouteStartedAt = 0;
   var content = null;
   var diagnosticsEnabled = false;
   var diagnosticsInterval = 0;
@@ -68,6 +78,8 @@
       size: 3,
       eraserSize: 32,
       touchDraw: false,
+      penStraightLine: false,
+      highlighterStraightLine: false,
       bodyLogicalWidth: 980,
     },
     bootstrap.settings || {},
@@ -207,6 +219,10 @@
         return isRecord(payload) && isFinite(payload.size) && payload.size >= 8 && payload.size <= 80;
       case 'SET_TOUCH_DRAW':
         return isRecord(payload) && typeof payload.enabled === 'boolean';
+      case 'SET_STRAIGHT_LINE':
+        return isRecord(payload) &&
+          (payload.tool === 'pen' || payload.tool === 'highlighter') &&
+          typeof payload.enabled === 'boolean';
       case 'SET_DIAGNOSTICS':
         return isRecord(payload) && typeof payload.enabled === 'boolean';
       case 'LOAD_STROKES':
@@ -412,6 +428,9 @@
   }
 
   function setDiagnosticsEnabled(enabled) {
+    if (!enabled && diagnosticsEnabled) {
+      diagnosticSnapshot();
+    }
     diagnosticsEnabled = enabled;
     if (diagnosticsInterval) {
       clearInterval(diagnosticsInterval);
@@ -470,17 +489,44 @@
     });
   }
 
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
   function createSvg(className) {
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    var svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('class', className);
     svg.setAttribute('aria-hidden', 'true');
     svg.style.pointerEvents = 'none';
     return svg;
   }
 
+  function ensureOverlayStructure() {
+    if (!overlay) return;
+    if (!overlayDefs || overlayDefs.parentNode !== overlay) {
+      overlayDefs = document.createElementNS(SVG_NS, 'defs');
+      overlayClipPath = document.createElementNS(SVG_NS, 'clipPath');
+      overlayClipPath.setAttribute('id', 'studyhtml-occluder-clip');
+      overlayClipPath.setAttribute('clipPathUnits', 'userSpaceOnUse');
+      overlayClipPathShape = document.createElementNS(SVG_NS, 'path');
+      overlayClipPathShape.setAttribute('clip-rule', 'evenodd');
+      overlayClipPath.appendChild(overlayClipPathShape);
+      overlayMask = document.createElementNS(SVG_NS, 'mask');
+      overlayMask.setAttribute('id', 'studyhtml-occluder-mask');
+      overlayMask.setAttribute('maskUnits', 'userSpaceOnUse');
+      overlayDefs.appendChild(overlayClipPath);
+      overlayDefs.appendChild(overlayMask);
+      overlay.appendChild(overlayDefs);
+    }
+    if (!overlayContent || overlayContent.parentNode !== overlay) {
+      overlayContent = document.createElementNS(SVG_NS, 'g');
+      overlayContent.setAttribute('class', 'studyhtml-stroke-content');
+      overlay.appendChild(overlayContent);
+    }
+  }
+
   function createOverlay() {
     if (overlay) {
       if (overlay.parentNode !== content) content.appendChild(overlay);
+      ensureOverlayStructure();
       return;
     }
     if (getComputedStyle(content).position === 'static') content.style.position = 'relative';
@@ -490,10 +536,292 @@
     overlay.style.top = '0';
     overlay.style.zIndex = '2147483647';
     overlay.style.overflow = 'visible';
+    ensureOverlayStructure();
     content.appendChild(overlay);
     overlayWidth = 0;
     overlayHeight = 0;
-    updateOverlayViewBox();
+    lastOcclusionSignature = '';
+    if (!updateOverlayViewBox()) updateOverlayOcclusion();
+  }
+
+  function parseCssColorAlpha(value) {
+    if (!value || typeof value !== 'string') return 0;
+    var trimmed = value.trim().toLowerCase();
+    if (trimmed === 'transparent' || trimmed === 'none') return 0;
+    var rgba = /^rgba?\(([^)]+)\)$/.exec(trimmed);
+    if (rgba) {
+      var parts = rgba[1].split(/[,\s/]+/).filter(Boolean);
+      if (parts.length >= 4) {
+        var alphaStr = parts[3];
+        var alpha = alphaStr.endsWith('%') ? parseFloat(alphaStr) / 100 : parseFloat(alphaStr);
+        return isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
+      }
+      return 1;
+    }
+    var colorFn = /^color\((?:[^/]+)\/\s*([^)]+)\)$/.exec(trimmed);
+    if (colorFn) {
+      var cAlphaStr = colorFn[1].trim();
+      var cAlpha = cAlphaStr.endsWith('%') ? parseFloat(cAlphaStr) / 100 : parseFloat(cAlphaStr);
+      return isFinite(cAlpha) ? Math.max(0, Math.min(1, cAlpha)) : 1;
+    }
+    return 1;
+  }
+
+  function effectiveOpacity(element, style) {
+    var opacity = parseFloat(style.opacity);
+    var result = isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
+    var bgAlpha = parseCssColorAlpha(style.backgroundColor);
+    var hasBgImage = Boolean(style.backgroundImage && style.backgroundImage !== 'none');
+    var alpha = hasBgImage ? Math.max(bgAlpha, 1) : bgAlpha;
+    return Math.max(0, Math.min(1, result * alpha));
+  }
+
+  function getOcclusionAlpha(element, style) {
+    var attr = element.getAttribute('data-studyhtml-occluder');
+    if (attr !== null) {
+      var lower = attr.trim().toLowerCase();
+      if (lower === 'transparent' || lower === 'none' || lower === 'false') return 0;
+      if (lower === '' || lower === 'opaque' || lower === 'true') return 1;
+      var parsed = parseFloat(lower);
+      if (isFinite(parsed)) return Math.max(0, Math.min(1, parsed));
+    }
+    var alpha = effectiveOpacity(element, style);
+    if (alpha >= 0.04) return alpha;
+    // Check direct child bar surface when sticky/fixed wrapper itself is transparent.
+    if (element.children.length === 1) {
+      var child = element.children[0];
+      if (!child.className || String(child.className).indexOf('studyhtml-') < 0) {
+        var childStyle = getComputedStyle(child);
+        var childAlpha = effectiveOpacity(child, childStyle);
+        var parentOpacity = parseFloat(style.opacity);
+        var combined = childAlpha * (isFinite(parentOpacity) ? parentOpacity : 1);
+        if (combined >= 0.04) return combined;
+      }
+    }
+    return 0;
+  }
+
+  function collectStyleSheetOccluderSelectors(rules, output) {
+    if (!rules) return;
+    for (var i = 0; i < rules.length; i += 1) {
+      var rule = rules[i];
+      if (!rule) continue;
+      if (rule.type === 1 && rule.style && rule.selectorText) {
+        var pos = rule.style.position;
+        if (pos === 'fixed' || pos === 'sticky') {
+          if (rule.selectorText.indexOf('.studyhtml-') < 0) output.push(rule.selectorText);
+        }
+      } else if (rule.cssRules) {
+        collectStyleSheetOccluderSelectors(rule.cssRules, output);
+      }
+    }
+  }
+
+  function isStudyHtmlInternalElement(element) {
+    if (!element || !element.classList) return false;
+    return element.classList.contains('studyhtml-stroke-layer') ||
+      element.classList.contains('studyhtml-input-layer') ||
+      element.classList.contains('studyhtml-eraser-cursor') ||
+      element.classList.contains('studyhtml-legacy-layer');
+  }
+
+  function refreshOccluderCandidates() {
+    var seen = new Set();
+    var candidates = [];
+    function consider(element) {
+      if (!element || element.nodeType !== 1 || seen.has(element)) return;
+      if (element === document.documentElement || element === document.body || element === content) return;
+      if (isStudyHtmlInternalElement(element)) return;
+      if (content && element.contains(content)) return;
+      seen.add(element);
+      var style = getComputedStyle(element);
+      if (style.position === 'fixed' || style.position === 'sticky' || element.hasAttribute('data-studyhtml-occluder')) {
+        candidates.push(element);
+      }
+    }
+    var selectors = [];
+    try {
+      var sheets = document.styleSheets;
+      for (var s = 0; s < sheets.length; s += 1) {
+        try {
+          collectStyleSheetOccluderSelectors(sheets[s].cssRules, selectors);
+        } catch (error) {
+          // Cross-origin stylesheet cannot be inspected.
+        }
+      }
+    } catch (error) {
+      // Ignore stylesheet access errors.
+    }
+    selectors.forEach(function (selector) {
+      try {
+        Array.prototype.forEach.call(document.querySelectorAll(selector), consider);
+      } catch (error) {
+        // Ignore unsupported pseudo-selectors.
+      }
+    });
+    Array.prototype.forEach.call(
+      document.querySelectorAll('[data-studyhtml-occluder], [style*="fixed"], [style*="sticky"], header, nav, [role="banner"], [role="navigation"]'),
+      consider,
+    );
+    occluderCandidates = candidates;
+    lastOcclusionSignature = '';
+  }
+
+  function isElementActivelyOccluding(element, style, rect) {
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    var vw = window.innerWidth || 0;
+    var vh = window.innerHeight || 0;
+    if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) return false;
+    // Safety guard: ignore full-screen backdrops that cover almost the entire viewport.
+    if (vw > 0 && vh > 0 && rect.width >= vw * 0.85 && rect.height >= vh * 0.85) return false;
+    if (element.hasAttribute('data-studyhtml-occluder')) return true;
+    // Ignore negative z-index fixed/sticky elements (background decorations/watermarks beneath content).
+    if (style.zIndex && style.zIndex !== 'auto') {
+      var zIndex = parseInt(style.zIndex, 10);
+      if (isFinite(zIndex) && zIndex < 0) return false;
+    }
+    if (style.position === 'fixed') return true;
+    if (style.position === 'sticky') {
+      var topVal = parseFloat(style.top);
+      if (style.top !== 'auto' && isFinite(topVal)) {
+        return rect.top <= topVal + 2 && rect.bottom > topVal;
+      }
+      var bottomVal = parseFloat(style.bottom);
+      if (style.bottom !== 'auto' && isFinite(bottomVal)) {
+        return rect.bottom >= vh - bottomVal - 2 && rect.top < vh - bottomVal;
+      }
+      return rect.top <= 2 || rect.bottom >= vh - 2;
+    }
+    return false;
+  }
+
+  function updateOverlayOcclusion() {
+    if (!overlay || !content || !overlayContent) return;
+    if (!occluderCandidates.length) {
+      activeOccluders = [];
+      if (lastOcclusionSignature !== 'none') {
+        overlayContent.removeAttribute('clip-path');
+        overlayContent.removeAttribute('mask');
+        lastOcclusionSignature = 'none';
+      }
+      return;
+    }
+    ensureOverlayStructure();
+    var contentRect = content.getBoundingClientRect();
+    var offsetX = contentRect.left + content.clientLeft;
+    var offsetY = contentRect.top + content.clientTop;
+    var rects = [];
+    var hasSemiTransparent = false;
+    var nextActive = [];
+
+    for (var i = 0; i < occluderCandidates.length; i += 1) {
+      var el = occluderCandidates[i];
+      if (!el.isConnected) continue;
+      var style = getComputedStyle(el);
+      var rect = el.getBoundingClientRect();
+      if (!isElementActivelyOccluding(el, style, rect)) continue;
+      var alpha = getOcclusionAlpha(el, style);
+      if (alpha < 0.04) continue;
+      nextActive.push({ rect: rect, alpha: alpha, element: el });
+      var left = Math.max(0, rect.left - offsetX);
+      var top = Math.max(0, rect.top - offsetY);
+      var right = Math.min(overlayWidth, rect.right - offsetX);
+      var bottom = Math.min(overlayHeight, rect.bottom - offsetY);
+      if (right <= left || bottom <= top) continue;
+      if (alpha < 0.95) hasSemiTransparent = true;
+      rects.push({
+        left: left,
+        top: top,
+        right: right,
+        bottom: bottom,
+        alpha: alpha,
+      });
+    }
+    activeOccluders = nextActive;
+
+    var signature = overlayWidth + 'x' + overlayHeight + '|' + rects.map(function (r) {
+      return r.left.toFixed(1) + ',' + r.top.toFixed(1) + ',' + r.right.toFixed(1) + ',' + r.bottom.toFixed(1) + ',' + r.alpha.toFixed(2);
+    }).join(';');
+    if (signature === lastOcclusionSignature) return;
+    lastOcclusionSignature = signature;
+
+    if (!rects.length) {
+      overlayContent.removeAttribute('clip-path');
+      overlayContent.removeAttribute('mask');
+      return;
+    }
+
+    var OCCLUDER_MARGIN = 1024;
+    var outerLeft = -OCCLUDER_MARGIN;
+    var outerTop = -OCCLUDER_MARGIN;
+    var outerWidth = overlayWidth + OCCLUDER_MARGIN * 2;
+    var outerHeight = overlayHeight + OCCLUDER_MARGIN * 2;
+    var outerRight = outerLeft + outerWidth;
+    var outerBottom = outerTop + outerHeight;
+
+    if (!hasSemiTransparent) {
+      var d = 'M' + outerLeft + ',' + outerTop +
+        'H' + outerRight +
+        'V' + outerBottom +
+        'H' + outerLeft + 'Z';
+      rects.forEach(function (r) {
+        d += ' M' + r.left.toFixed(2) + ',' + r.top.toFixed(2) +
+          'H' + r.right.toFixed(2) +
+          'V' + r.bottom.toFixed(2) +
+          'H' + r.left.toFixed(2) + 'Z';
+      });
+      overlayClipPathShape.setAttribute('d', d);
+      overlayContent.setAttribute('clip-path', 'url(#studyhtml-occluder-clip)');
+      overlayContent.removeAttribute('mask');
+      return;
+    }
+
+    overlayMask.setAttribute('x', String(outerLeft));
+    overlayMask.setAttribute('y', String(outerTop));
+    overlayMask.setAttribute('width', String(outerWidth));
+    overlayMask.setAttribute('height', String(outerHeight));
+    overlayMask.textContent = '';
+    var base = document.createElementNS(SVG_NS, 'rect');
+    base.setAttribute('x', String(outerLeft));
+    base.setAttribute('y', String(outerTop));
+    base.setAttribute('width', String(outerWidth));
+    base.setAttribute('height', String(outerHeight));
+    base.setAttribute('fill', '#ffffff');
+    overlayMask.appendChild(base);
+    rects.forEach(function (r) {
+      var hole = document.createElementNS(SVG_NS, 'rect');
+      hole.setAttribute('x', r.left.toFixed(2));
+      hole.setAttribute('y', r.top.toFixed(2));
+      hole.setAttribute('width', (r.right - r.left).toFixed(2));
+      hole.setAttribute('height', (r.bottom - r.top).toFixed(2));
+      var gray = r.alpha >= 0.95 ? 0 : Math.round((1 - r.alpha) * 255);
+      hole.setAttribute('fill', 'rgb(' + gray + ',' + gray + ',' + gray + ')');
+      overlayMask.appendChild(hole);
+    });
+    overlayContent.setAttribute('mask', 'url(#studyhtml-occluder-mask)');
+    overlayContent.removeAttribute('clip-path');
+  }
+
+  function scheduleOcclusionUpdate() {
+    if (!overlay || !occluderCandidates.length) return;
+    if (occlusionFrame) return;
+    occlusionFrame = requestAnimationFrame(function () {
+      occlusionFrame = 0;
+      updateOverlayOcclusion();
+    });
+  }
+
+  function isPointInActiveOccluder(clientX, clientY) {
+    for (var i = 0; i < activeOccluders.length; i += 1) {
+      var entry = activeOccluders[i];
+      if (entry.alpha < 0.95) continue;
+      var r = entry.rect;
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function createInputLayer() {
@@ -561,20 +889,23 @@
   }
 
   function updateOverlayViewBox() {
-    if (!overlay || !content) return;
+    if (!overlay || !content) return false;
     diagnosticCount('scroll-height-read');
     var previousDisplay = overlay.style.display;
     if (previousDisplay !== 'none') overlay.style.display = 'none';
     var width = Math.max(1, content.clientWidth);
     var height = Math.max(1, content.scrollHeight);
     if (previousDisplay !== 'none') overlay.style.display = previousDisplay;
-    if (width === overlayWidth && height === overlayHeight) return;
+    if (width === overlayWidth && height === overlayHeight) return false;
     diagnosticCount('overlay-view-box-update');
     overlayWidth = width;
     overlayHeight = height;
     overlay.style.width = width + 'px';
     overlay.style.height = height + 'px';
     overlay.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    lastOcclusionSignature = '';
+    updateOverlayOcclusion();
+    return true;
   }
 
   function observeContentSize() {
@@ -629,6 +960,55 @@
     return Boolean(element && element.querySelector('[data-studyhtml-collapsible]'));
   }
 
+  function isElementVisibleForAnchor(element) {
+    if (!element || !content || !content.contains(element)) return false;
+    var rects = typeof element.getClientRects === 'function' ? element.getClientRects() : [];
+    if (!rects || !rects.length) return false;
+    var hasSizedRect = false;
+    for (var i = 0; i < rects.length; i += 1) {
+      var r = rects[i];
+      if (!r || typeof r.width !== 'number' || typeof r.height !== 'number') {
+        hasSizedRect = true;
+        break;
+      }
+      if (r.width > 0 && r.height > 0) {
+        hasSizedRect = true;
+        break;
+      }
+    }
+    if (!hasSizedRect) return false;
+    return window.getComputedStyle(element).visibility !== 'hidden';
+  }
+
+  function normalizeAnchorCandidate(element) {
+    if (!element) return null;
+    if (element.namespaceURI === SVG_NS && typeof element.closest === 'function') {
+      var svgRoot = element.closest('svg');
+      if (svgRoot && content.contains(svgRoot)) return svgRoot;
+    }
+    var mjx = typeof element.closest === 'function' ? element.closest('mjx-container') : null;
+    if (mjx && content.contains(mjx)) return mjx;
+    return element;
+  }
+
+  function findRoutedValidAnchor(startElement) {
+    var target = activeRouteTargetId ? document.getElementById(activeRouteTargetId) : null;
+    var cursor = startElement;
+    while (cursor && content.contains(cursor) && cursor !== content) {
+      if (
+        cursor.id &&
+        isRouteId(cursor.id) &&
+        (!target || target.contains(cursor)) &&
+        isElementVisibleForAnchor(cursor) &&
+        !isInteractiveAnnotationTarget(cursor)
+      ) {
+        return cursor;
+      }
+      cursor = cursor.parentElement;
+    }
+    return null;
+  }
+
   function findAnchor(target, clientX, clientY) {
     var plan = bootstrap.adapterPlan;
     if (plan && plan.annotationMode === 'region') return { id: '', rect: null };
@@ -641,18 +1021,22 @@
         return candidate && candidate !== inputLayer && content.contains(candidate);
       }) || null;
     }
+    element = normalizeAnchorCandidate(element);
     var anchorSelector = plan && plan.anchorSelector
       ? plan.anchorSelector
-      : '[data-study-block], .kp-b, section, article, p, li, table, .demo, figure';
+      : '[data-study-block], .kp-b, section, article, p, li, table, .demo, figure, svg, canvas, img, mjx-container';
     var anchor = element && element.closest(anchorSelector);
     if (!anchor && element) {
       while (element && element !== content) {
-        if (element.matches('div')) {
+        if (element.matches('div, section, article, main')) {
           anchor = element;
           break;
         }
         element = element.parentElement;
       }
+    }
+    if (anchor && anchor.namespaceURI === SVG_NS && anchor.tagName.toLowerCase() !== 'svg') {
+      anchor = normalizeAnchorCandidate(anchor);
     }
     var collapsible = element && element.closest('[data-studyhtml-collapsible]');
     if (collapsible && content.contains(collapsible) && (!anchor || anchor.contains(collapsible))) {
@@ -667,8 +1051,16 @@
         candidate = candidate.parentElement;
       }
     }
-    if (!anchor || !content.contains(anchor) || (routing && anchor === content)) return { id: '', rect: null };
-    if (routing && !isRouteId(anchor.id)) return { id: '', rect: null };
+    if (routing) {
+      var routedAnchor = findRoutedValidAnchor(anchor || element);
+      if (!routedAnchor) return { id: '', rect: null };
+      routedAnchor.setAttribute('data-studyhtml-anchor', routedAnchor.id);
+      return { id: routedAnchor.id, rect: routedAnchor.getBoundingClientRect() };
+    }
+    while (anchor && anchor !== content && !isElementVisibleForAnchor(anchor)) {
+      anchor = anchor.parentElement;
+    }
+    if (!anchor || !content.contains(anchor) || anchor === content) return { id: '', rect: null };
     if (!anchor.id) anchor.id = createRuntimeAnchorId(anchor);
     anchor.setAttribute('data-studyhtml-anchor', anchor.id);
     return { id: anchor.id, rect: anchor.getBoundingClientRect() };
@@ -836,7 +1228,8 @@
   function resetRouteHistory() {
     history = new handwriting.StrokeHistory();
     syncStrokes();
-    if (overlay && overlay.childNodes.length) overlay.textContent = '';
+    if (overlayContent && overlayContent.childNodes.length) overlayContent.textContent = '';
+    else if (overlay) ensureOverlayStructure();
     draftGroup = null;
     renderAll();
     historyState();
@@ -913,6 +1306,7 @@
     request.timeout = setTimeout(function () {
       if (currentRouteRequest === request) failCurrentRoute('路由未在超时时间内就绪。');
     }, 10000);
+    navRouteStartedAt = diagnosticsEnabled ? performance.now() : 0;
     try {
       var result = routeAdapter.navigate(payload.routeId, {
         signal: controller.signal,
@@ -966,21 +1360,32 @@
       }
     }
     clearRouteRequestTimeout(request);
+    if (diagnosticsEnabled && navRouteStartedAt > 0) {
+      diagnosticTime('nav-route-render', navRouteStartedAt);
+      navRouteStartedAt = 0;
+    }
     currentRouteRequest = null;
     activeRouteId = routeId;
     activeRouteTargetId = request.payload.targetId || null;
     routeReady = true;
     routeWritingReady = false;
     routeProgressSuppressed = true;
+    var layoutStart = diagnosticsEnabled ? performance.now() : 0;
+    refreshOccluderCandidates();
     if (overlay && overlay.parentNode !== content) content.appendChild(overlay);
     if (!overlay && settings.mode !== 'read') createOverlay();
     overlayWidth = 0;
     overlayHeight = 0;
-    if (overlay) updateOverlayViewBox();
+    lastOcclusionSignature = '';
+    if (overlay) {
+      ensureOverlayStructure();
+      if (!updateOverlayViewBox()) updateOverlayOcclusion();
+    }
     markCollapsibleAnchors();
     observeContentSize();
     outlineOffsets = null;
     applyInteractionMode();
+    if (diagnosticsEnabled && layoutStart > 0) diagnosticTime('nav-layout-restore', layoutStart);
     scheduleRender();
     post('ROUTE_READY', {
       requestId: request.payload.requestId,
@@ -1047,11 +1452,28 @@
     });
   }
 
+  function isNoAnnotationTarget(element) {
+    return Boolean(element && typeof element.closest === 'function' && element.closest('[data-studyhtml-no-annotation]'));
+  }
+
   function isInteractiveAnnotationTarget(element) {
-    return Boolean(element && element.closest(
-      'a, button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), ' +
-      '[role="button"], [role="link"], [data-studyhtml-no-annotation]',
+    if (!element || typeof element.closest !== 'function') return false;
+    return Boolean(element.closest(
+      'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), ' +
+      'textarea:not(:disabled), summary, [contenteditable]:not([contenteditable="false"]), ' +
+      '[role="button"], [role="link"], [role="slider"], [role="textbox"], [data-studyhtml-no-annotation]',
     ));
+  }
+
+  function classifyRejectTarget(element) {
+    if (!element || typeof element.closest !== 'function') return 'other';
+    if (element.closest('[data-studyhtml-no-annotation]')) return 'no-annotation';
+    if (element.closest('button, [role="button"]')) return 'button';
+    if (element.closest('a[href], [role="link"]')) return 'link';
+    if (element.closest('input[type="range"], [role="slider"]')) return 'slider';
+    if (element.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return 'input';
+    if (element.closest('summary')) return 'summary';
+    return 'other';
   }
 
   function hasRoutedBodyAnchor(anchorId) {
@@ -1171,19 +1593,21 @@
     });
     if (!hasBodyStrokes && !activeDraw) {
       if (overlay) {
-        if (overlay.childNodes.length) overlay.textContent = '';
-        updateOverlayViewBox();
+        ensureOverlayStructure();
+        if (overlayContent && overlayContent.childNodes.length) overlayContent.textContent = '';
+        if (!updateOverlayViewBox()) updateOverlayOcclusion();
       }
       draftGroup = null;
       return;
     }
     if (!overlay) createOverlay();
-    updateOverlayViewBox();
-    overlay.textContent = '';
+    ensureOverlayStructure();
+    if (!updateOverlayViewBox()) updateOverlayOcclusion();
+    overlayContent.textContent = '';
     draftGroup = null;
     var layoutCache = new Map();
     strokes.forEach(function (stroke) {
-      appendMappedStroke(overlay, stroke, layoutCache);
+      appendMappedStroke(overlayContent, stroke, layoutCache);
     });
   }
 
@@ -1192,6 +1616,7 @@
       if (!activeDraw) return;
       createOverlay();
     }
+    ensureOverlayStructure();
     if (draftGroup && draftGroup.parentNode) draftGroup.parentNode.removeChild(draftGroup);
     draftGroup = null;
     if (!activeDraw) return;
@@ -1200,7 +1625,11 @@
       return mapPoint(point, layout);
     });
     draftGroup = createStrokeGroup(activeDraw.stroke, mapped);
-    overlay.appendChild(draftGroup);
+    overlayContent.appendChild(draftGroup);
+    if (!activeDraw.draftCounted) {
+      activeDraw.draftCounted = true;
+      diagnosticCount('hw-draft-created');
+    }
   }
 
   function renderDraft() {
@@ -1366,43 +1795,96 @@
     renderDraft();
   }
 
-  function onPointerDown(event) {
-    if (updateLocked) return;
-    if (!ready || !acceptedPointer(event)) return;
-    if (routing && (!bootstrap.interactive || !routeReady || !routeWritingReady)) return;
-    if (routing) {
-      var pointerTarget = event.target;
-      if (pointerTarget === inputLayer) {
-        var pointerCandidates = typeof document.elementsFromPoint === 'function'
-          ? document.elementsFromPoint(event.clientX, event.clientY)
-          : [document.elementFromPoint(event.clientX, event.clientY)];
-        pointerTarget = pointerCandidates.find(function (candidate) {
-          return candidate && candidate !== inputLayer && content.contains(candidate);
-        }) || null;
-      }
-      if (pointerTarget && isInteractiveAnnotationTarget(pointerTarget)) return;
+  function resolvePointerTarget(event) {
+    var target = event.target;
+    if (target === inputLayer) {
+      var candidates = typeof document.elementsFromPoint === 'function'
+        ? document.elementsFromPoint(event.clientX, event.clientY)
+        : [document.elementFromPoint(event.clientX, event.clientY)];
+      target = candidates.find(function (candidate) {
+        return candidate && candidate !== inputLayer && !isStudyHtmlInternalElement(candidate);
+      }) || null;
     }
-    if (activeDraw || activeErase) return;
+    return target instanceof Element ? target : null;
+  }
+
+  function onPointerDown(event) {
+    diagnosticCount('hw-pointerdown');
+    if (updateLocked) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-locked');
+      return;
+    }
+    if (!ready) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-not-ready');
+      return;
+    }
+    if (!acceptedPointer(event)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-pointer-type');
+      return;
+    }
+    if (routing && (!bootstrap.interactive || !routeReady || !routeWritingReady)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-route-blocked');
+      return;
+    }
+    if (activeDraw || activeErase) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-active-input');
+      return;
+    }
+    var pointerTarget = resolvePointerTarget(event);
+    if (pointerTarget && isNoAnnotationTarget(pointerTarget)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-no-annotation');
+      return;
+    }
+    if (routing && pointerTarget && isInteractiveAnnotationTarget(pointerTarget)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-interactive');
+      diagnosticCount('hw-reject-target-' + classifyRejectTarget(pointerTarget));
+      return;
+    }
+    if (isPointInActiveOccluder(event.clientX, event.clientY)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-occluder');
+      return;
+    }
     diagnosticCount('pointerdown');
     diagnosticPointer(event);
-    event.preventDefault();
     updateEraserCursor(event);
     if (settings.tool === 'eraser') {
+      event.preventDefault();
+      diagnosticCount('hw-accepted');
       activeErase = { pointerId: event.pointerId, element: document.body };
       capturePointer(document.body, event.pointerId);
       eraseAt(event);
       diagnosticEvent('handwriting-end');
       return;
     }
-    diagnosticEvent('handwriting-start');
-    var anchor = findAnchor(event.target, event.clientX, event.clientY);
-    if (routing && (!anchor.id || !anchor.rect || !isRoutedBodyAnchor(anchor.id))) return;
+    var anchor = findAnchor(pointerTarget || event.target, event.clientX, event.clientY);
+    if (routing && (!anchor.id || !anchor.rect || !isRoutedBodyAnchor(anchor.id))) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-anchor');
+      return;
+    }
     var layout = {
       contentRect: getContentRect(),
       logicalWidth: settings.bodyLogicalWidth,
       anchorId: anchor.id,
       anchorRect: anchor.rect,
     };
+    var startPoint = capturePoint(event.clientX, event.clientY, pressureOrFallback(event.pressure), layout);
+    if (!startPoint || !isFinite(startPoint.x) || !isFinite(startPoint.y)) {
+      diagnosticCount('hw-rejected');
+      diagnosticCount('hw-reject-coord');
+      return;
+    }
+    event.preventDefault();
+    diagnosticCount('hw-accepted');
+    diagnosticEvent('handwriting-start');
     var now = new Date().toISOString();
     var stroke = {
       id: createId(),
@@ -1421,12 +1903,20 @@
           ? 'body-anchor-relative-v2'
           : 'body-fixed-width-v1',
       logicalWidth: settings.bodyLogicalWidth,
-      points: [capturePoint(event.clientX, event.clientY, pressureOrFallback(event.pressure), layout)],
+      points: [startPoint],
       createdAt: now,
       updatedAt: now,
     };
     if (routing) stroke.routeId = activeRouteId;
-    activeDraw = { stroke: stroke, pointerId: event.pointerId, element: document.body, layout: layout };
+    var straightLine = handwriting.isStraightLineEnabled(settings, settings.tool);
+    activeDraw = {
+      stroke: stroke,
+      pointerId: event.pointerId,
+      element: document.body,
+      layout: layout,
+      straightLine: straightLine,
+      draftCounted: false,
+    };
     capturePointer(document.body, event.pointerId);
     scheduleDraftRender();
   }
@@ -1444,6 +1934,19 @@
     }
     if (!activeDraw || activeDraw.pointerId !== event.pointerId) return;
     event.preventDefault();
+    if (activeDraw.straightLine) {
+      var currentPoint = capturePoint(
+        event.clientX,
+        event.clientY,
+        pressureOrFallback(event.pressure),
+        activeDraw.layout,
+      );
+      if (isFinite(currentPoint.x) && isFinite(currentPoint.y)) {
+        handwriting.updateStraightLinePoints(activeDraw.stroke.points, currentPoint, 0.0005);
+      }
+      scheduleDraftRender();
+      return;
+    }
     handwriting.appendPointerSamples(
       activeDraw.stroke.points,
       event,
@@ -1470,6 +1973,7 @@
     activeDraw = null;
     releasePointer(draw.element, event.pointerId);
     if (cancelled) {
+      diagnosticCount('hw-pointercancel');
       diagnosticEvent('handwriting-end');
       scheduleRender();
       return;
@@ -1480,21 +1984,31 @@
       pressureOrFallback(event.pressure),
       draw.layout,
     );
-    var lastPoint = draw.stroke.points[draw.stroke.points.length - 1];
-    if (Math.abs(finalPoint.x - lastPoint.x) + Math.abs(finalPoint.y - lastPoint.y) > 0.0005) {
-      draw.stroke.points.push(finalPoint);
+    if (isFinite(finalPoint.x) && isFinite(finalPoint.y)) {
+      if (draw.straightLine) {
+        handwriting.updateStraightLinePoints(draw.stroke.points, finalPoint, 0.0005);
+      } else {
+        var lastPoint = draw.stroke.points[draw.stroke.points.length - 1];
+        if (Math.abs(finalPoint.x - lastPoint.x) + Math.abs(finalPoint.y - lastPoint.y) > 0.0005) {
+          draw.stroke.points.push(finalPoint);
+        }
+      }
     }
     draw.stroke.updatedAt = new Date().toISOString();
     addStroke(draw.stroke);
+    diagnosticCount('hw-commit');
     post('STROKE_COMMIT', { stroke: draw.stroke, historyRollback: historyRollback(null) });
     renderDraft();
-    appendMappedStroke(overlay, draw.stroke, new Map());
+    if (overlayContent) appendMappedStroke(overlayContent, draw.stroke, new Map());
     historyState();
     diagnosticEvent('handwriting-end');
   }
 
   function onLostPointerCapture(event) {
-    if (activeDraw && activeDraw.pointerId === event.pointerId) finishPointer(event, true);
+    if (activeDraw && activeDraw.pointerId === event.pointerId) {
+      diagnosticCount('hw-lost-capture');
+      finishPointer(event, true);
+    }
     if (activeErase && activeErase.pointerId === event.pointerId) {
       activeErase = null;
       hideEraserCursor();
@@ -1561,6 +2075,7 @@
     window.addEventListener('blur', hideEraserCursor);
     window.addEventListener('scroll', function () {
       diagnosticCount('scroll');
+      scheduleOcclusionUpdate();
       if (diagnosticsEnabled && !diagnosticsScrollActive) {
         diagnosticsScrollActive = true;
         diagnosticEvent('scroll-start');
@@ -1574,10 +2089,12 @@
         }, 250);
       }
       scheduleProgress();
-    }, { passive: true });
+    }, { passive: true, capture: true });
     window.addEventListener('resize', function () {
       diagnosticCount('window-resize');
       outlineOffsets = null;
+      lastOcclusionSignature = '';
+      scheduleOcclusionUpdate();
       scheduleRender();
     }, { passive: true });
   }
@@ -1610,16 +2127,26 @@
       case 'SET_TOUCH_DRAW':
         settings.touchDraw = payload.enabled;
         break;
+      case 'SET_STRAIGHT_LINE':
+        if (payload.tool === 'pen') settings.penStraightLine = payload.enabled;
+        else settings.highlighterStraightLine = payload.enabled;
+        break;
       case 'SET_DIAGNOSTICS':
         setDiagnosticsEnabled(payload.enabled);
         break;
-      case 'LOAD_STROKES':
+      case 'LOAD_STROKES': {
         if (routing && !routeReady) break;
-        history.replaceAll(prepareRoutedStrokes(payload.strokes).slice());
+        var strokeLoadStart = diagnosticsEnabled ? performance.now() : 0;
+        var incoming = prepareRoutedStrokes(payload.strokes).slice();
+        history.replaceAll(incoming);
         syncStrokes();
-        renderAll();
+        if (incoming.length || (overlayContent && overlayContent.childNodes.length)) {
+          renderAll();
+        }
         historyState();
+        if (diagnosticsEnabled && strokeLoadStart > 0) diagnosticTime('nav-stroke-load', strokeLoadStart);
         break;
+      }
       case 'SYNC_STROKES':
         if (routing && !routeReady) break;
         history.reconcile(
@@ -1667,8 +2194,21 @@
           postRouteError(null, '动态路由教材必须使用受控路由导航。');
           break;
         }
+        var navStart = diagnosticsEnabled ? performance.now() : 0;
         var target = document.getElementById(payload.id) || document.querySelector('[data-studyhtml-anchor="' + payload.id + '"]');
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (target) {
+          var rect = target.getBoundingClientRect();
+          var distance = Math.abs(rect.top);
+          if (distance < 4) {
+            diagnosticCount('nav-deduped');
+            break;
+          }
+          var largeJumpThreshold = Math.max((window.innerHeight || 800) * 1.5, 1200);
+          var behavior = distance > largeJumpThreshold ? 'auto' : 'smooth';
+          target.scrollIntoView({ behavior: behavior, block: 'start' });
+          scheduleOcclusionUpdate();
+          if (diagnosticsEnabled && navStart > 0) diagnosticTime('nav-scroll', navStart);
+        }
         break;
       }
       case 'ROUTE_NAVIGATE':
@@ -1752,10 +2292,12 @@
     markCollapsibleAnchors();
     outline = collectOutline();
     assignLegacyAnchors();
+    refreshOccluderCandidates();
     observeContentSize();
     createEraserCursor();
     bindEvents();
     applyInteractionMode();
+    updateOverlayOcclusion();
     ready = true;
     renderAll();
     var readyPayload = {
@@ -1794,6 +2336,8 @@
       })
       .then(function () {
         outlineOffsets = null;
+        refreshOccluderCandidates();
+        updateOverlayOcclusion();
         scheduleRender();
         diagnosticEvent('mathjax-complete');
         scheduleLayoutSettled();

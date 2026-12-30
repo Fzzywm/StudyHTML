@@ -108,6 +108,10 @@ export interface ReaderSettings {
   showToc: boolean;
   showNotes: boolean;
   layout: 'fixed' | 'adaptive';
+  penStraightLine?: boolean;
+  highlighterStraightLine?: boolean;
+  defaultShowToc?: boolean;
+  defaultShowNotes?: boolean;
 }
 
 export interface StudyDocument {

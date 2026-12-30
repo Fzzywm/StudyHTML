@@ -54,3 +54,23 @@
 - `PerformanceObserver` 长任务、`visualViewport`、Cache Storage、Service Worker 和 JS 堆内存接口在部分浏览器中不可用；报告会明确标记。
 - 诊断采样本身会带来少量开销。性能结论应比较相同设备、相同教材、相同笔迹量和相同视口下的记录，不能把不同环境的数据直接相减。
 - 若报告在阅读器外开始，文件名不会进入报告，但文件选择、分析、导入和打开阶段会被记录；若在阅读器中开始，则只记录之后的阶段。
+
+## 0.8.0-alpha 新增手写与导航诊断字段
+
+- **手写输入链路计数**（位于 `runtimeSnapshots[].counters` 与外层 `counters`，仅记录脱敏聚合计数，不记录正文、元素 ID 或笔迹坐标）：
+  - `hw-pointerdown`：接收到的 pointerdown 总数
+  - `hw-accepted`：通过全部检查并接受起笔的次数
+  - `hw-rejected`：被拒绝的起笔总数
+  - `hw-reject-locked` / `hw-reject-not-ready` / `hw-reject-pointer-type` / `hw-reject-route-blocked` / `hw-reject-active-input` / `hw-reject-no-annotation` / `hw-reject-interactive` / `hw-reject-occluder` / `hw-reject-anchor` / `hw-reject-coord`：拒绝原因分类
+  - `hw-reject-target-{no-annotation|button|link|slider|input|summary|other}`：路由模式下被拦截目标的通用类别
+  - `hw-pointercancel` / `hw-lost-capture` / `hw-draft-created` / `hw-commit`
+  - `hw-save-ok` / `hw-save-fail`（外层 `counters`）
+- **目录导航阶段耗时与计数**（位于 `timings` / `runtimeSnapshots[].timings` / `counters`）：
+  - `nav-click-to-send`：点击目录到发出导航消息耗时
+  - `nav-scroll`：连续文档 `NAVIGATE` 滚动触发耗时
+  - `nav-route-render`：动态路由 `navigate()` 到 `reportRouteReady()` 耗时
+  - `nav-layout-restore`：路由就绪后的遮挡刷新与覆盖层尺寸恢复耗时
+  - `nav-stroke-load`：笔迹加载与渲染耗时
+  - `nav-total`：点击目录到新路由恢复可书写状态总耗时
+  - `nav-deduped`：同目标或同路由重复点击去重次数
+- 关闭诊断时，运行时会立即刷新最后一份快照再关闭计数器，避免丢失停止记录前 1 秒内的事件。
