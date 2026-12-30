@@ -136,8 +136,10 @@ function Get-LocalSigningCertificateSha256 {
     $password = Get-SigningProperty -Path $PropertiesPath -Name 'storePassword'
     $environmentName = 'STUDYHTML_LOCAL_KEYSTORE_PASSWORD'
     $previousPassword = [Environment]::GetEnvironmentVariable($environmentName, 'Process')
+    $previousErrorAction = $ErrorActionPreference
     try {
         [Environment]::SetEnvironmentVariable($environmentName, $password, 'Process')
+        $ErrorActionPreference = 'Continue'
         $output = & $KeytoolPath -list -v -keystore $KeystorePath -alias studyhtml -storepass:env $environmentName 2>&1
         if ($LASTEXITCODE -ne 0) {
             throw 'keytool could not read the local release signing certificate.'
@@ -145,6 +147,7 @@ function Get-LocalSigningCertificateSha256 {
         return ConvertFrom-KeytoolCertificateOutput -Output (($output | ForEach-Object { $_.ToString() }) -join "`n")
     }
     finally {
+        $ErrorActionPreference = $previousErrorAction
         [Environment]::SetEnvironmentVariable($environmentName, $previousPassword, 'Process')
     }
 }
