@@ -22,7 +22,9 @@
   - Desktop `1280×800`: `overlayMut` `23` → `4` per toggle (`-82.6%`); `toc-open` `lastChangeMs` `63.0 ms` → `42.6 ms`; `maxFrameMs` `16.8 ms`, `longTasks` `0`.
   - Tablet portrait `820×1180` drawers: `widthSteps` `0`, `overlayMut` `0`, `maxFrameMs` `16.8 ms`.
 - Real MatePad physical verification of `0.8.1-alpha` has NOT been executed yet (see `docs/maintenance-0.8.1-matepad-checklist.md`). Chromium pixel/scroll tests do NOT replace HarmonyOS WebView inertial-fling acceptance.
-- Final signed APK metadata, build identity, and review ZIP verification hash are recorded in the separate closeout documentation commit after building.
+- Final signed APK was built from clean source `43dacc9e79167879cfd983c823b3ff165e9fec71` (`43dacc9`) with build identity `43dacc9-3a0a1a43fdfa`. Package `com.studyhtml.app`, version `0.8.1-alpha`, version code `5`, certificate `bc807ada26994bf731179f1867fb3d6ea11aded224e0e4271be0bea52d28a380`, zipalign, permissions (`1`, no `INTERNET`), and assets (`2`) passed `verify-apk.ps1`. APK SHA-256: `afdaf2f627fd064e53f8695a748bd2aea0b5759f27fbf74afa2da4243131e963`.
+- Review ZIP `StudyHTML-0.8.1-alpha-maintenance-0.8.1-review.zip` has SHA-256 `26a7a64cbbb9387e9a9ddb31149f6c29ac9f2a234be820db3e15800453cce50f`. Extracted verification passed `209` files and `208` SHA-256 entries with build identity `43dacc9-3a0a1a43fdfa`.
+- ADB emulator smoke was not executed because `adb devices -l` reported no connected emulator or physical device.
 
 ## Experience Optimization 0.8.0-alpha (2026-12-30)
 
